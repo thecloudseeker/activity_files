@@ -1,6 +1,7 @@
 # Changelog
 ## 0.9.1
 ### Changed
+- Requires Dart 3.8 or newer (Flutter 3.32), down from 3.10.1.
 - Package description and topics updated.
 
 ## 0.9.0

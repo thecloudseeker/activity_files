@@ -68,12 +68,12 @@ jobs:
 
       - uses: dart-lang/setup-dart@9a04e6d73cca37bd455e0608d7e5092f881fd603
         with:
-          sdk: 3.10.1
+          sdk: 3.8.0
 
       - name: Resolve the lowest allowed runtime dependency versions
         run: |
           dart pub get
-          dart pub downgrade args collection csv xml
+          dart pub downgrade args collection xml
 
       # Errors only: lint rules newer than the minimum SDK are unknown to its
       # analyzer, and `test` enforces every lint on the current SDK.
