@@ -1,4 +1,8 @@
 # Changelog
+## 0.9.1
+### Changed
+- Package description and topics updated.
+
 ## 0.9.0
 ### Breaking
 - `ActivityImportResult.format` and `ActivityConversionResult.sourceFormat` are nullable; they're null when no format was given and none could be detected.

@@ -7,7 +7,7 @@
 [![Pub Likes](https://img.shields.io/pub/likes/activity_files)](https://pub.dev/packages/activity_files/score)
 [![GitHub Stars](https://img.shields.io/github/stars/thecloudseeker/activity_files.svg)](https://github.com/thecloudseeker/activity_files/stargazers)
 
-A pure Dart toolkit for parsing, editing, validating, and converting workout activity files in GPX, TCX, FIT, GeoJSON, and CSV formats.
+A pure Dart toolkit for parsing, editing, validating, and converting workout activity files: GPX, TCX and Garmin FIT files, plus GeoJSON and CSV.
 
 ## Highlights
 
