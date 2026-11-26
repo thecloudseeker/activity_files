@@ -4,6 +4,9 @@
 - Requires Dart 3.8 or newer (Flutter 3.32), down from 3.10.1.
 - Package description and topics updated.
 
+### Fixed
+- `FitParser.parseBytes` reads a `Uint8List` view into a larger buffer correctly.
+
 ## 0.9.0
 ### Breaking
 - `ActivityImportResult.format` and `ActivityConversionResult.sourceFormat` are nullable; they're null when no format was given and none could be detected.

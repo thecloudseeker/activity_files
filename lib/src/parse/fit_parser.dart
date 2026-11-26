@@ -2105,8 +2105,12 @@ class _FitFieldDefinition {
 }
 
 class _FitByteReader {
-  _FitByteReader(this.bytes);
+  _FitByteReader(this.bytes) : _data = ByteData.sublistView(bytes);
   final Uint8List bytes;
+
+  /// A view of exactly [bytes], so a [Uint8List] view into a larger buffer
+  /// is read from its own offset.
+  final ByteData _data;
   int position = 0;
 
   /// Float values read as `NaN` or infinity other than the invalid
@@ -2118,13 +2122,13 @@ class _FitByteReader {
   }
 
   int readUint16({Endian endian = Endian.little}) {
-    final value = bytes.buffer.asByteData().getUint16(position, endian);
+    final value = _data.getUint16(position, endian);
     position += 2;
     return value;
   }
 
   int readUint32({Endian endian = Endian.little}) {
-    final value = bytes.buffer.asByteData().getUint32(position, endian);
+    final value = _data.getUint32(position, endian);
     position += 4;
     return value;
   }
@@ -2284,7 +2288,7 @@ class _FitByteReader {
       position += safe;
       return null;
     }
-    final data = bytes.buffer.asByteData();
+    final data = _data;
     final values = <num>[];
     for (var i = 0; i < count; i++) {
       final offset = position + i * width;
@@ -2325,7 +2329,7 @@ class _FitByteReader {
       position += safe;
       return null;
     }
-    final data = bytes.buffer.asByteData();
+    final data = _data;
     final values = <num>[];
     for (var i = 0; i < count; i++) {
       final offset = position + i * width;
@@ -2372,7 +2376,7 @@ class _FitByteReader {
       position += safe;
       return null;
     }
-    final data = bytes.buffer.asByteData();
+    final data = _data;
     final values = <num>[];
     for (var i = 0; i < count; i++) {
       final offset = position + i * 8;
@@ -2408,7 +2412,7 @@ class _FitByteReader {
       position = bytes.length;
       return null;
     }
-    final data = bytes.buffer.asByteData();
+    final data = _data;
     switch (safeSize) {
       case 1:
         final raw = bytes[position];
