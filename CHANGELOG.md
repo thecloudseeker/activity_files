@@ -5,7 +5,9 @@
 - Package description and topics updated.
 
 ### Fixed
+- More robust reading and writing of unusual GPX, TCX and FIT files.
 - `FitParser.parseBytes` reads a `Uint8List` view into a larger buffer correctly.
+- Extension namespaces resolve the same with every supported `xml` version: `xml:` is the XML namespace, and `xmlns=""` means none.
 
 ## 0.9.0
 ### Breaking
