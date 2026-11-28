@@ -77,6 +77,7 @@ Future<_ResolvedSource> _resolveSource(
     // without loading it.
     final extension = _extensionForPath(filePath);
     try {
+      await file_system.requireRegularFile(filePath);
       final fileLength = await file_system.platformFileLength(source);
       if (maxPayloadBytes != null &&
           fileLength != null &&
@@ -121,6 +122,7 @@ Future<_ResolvedSource> _resolveSource(
     if (allowFilePaths && file_system.platformPathExists(source)) {
       final extension = _extensionForPath(source);
       try {
+        await file_system.requireRegularFile(source);
         if (maxPayloadBytes != null &&
             await file_system.platformPathLength(source) > maxPayloadBytes) {
           throw _payloadTooLarge(maxPayloadBytes);

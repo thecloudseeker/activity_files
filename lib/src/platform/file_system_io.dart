@@ -8,6 +8,20 @@ bool isPlatformFile(Object? value) => value is File;
 /// Returns the file path when [file] is a `File`.
 String? platformFilePath(Object? file) => file is File ? file.path : null;
 
+/// Throws a [FileSystemException] when [path] names something that exists
+/// but is not a regular file, such as a device or a named pipe, which could
+/// be read forever. A missing file is left to the read that follows.
+Future<void> requireRegularFile(String path) async {
+  if (await FileSystemEntity.type(path) == FileSystemEntityType.file) return;
+  // A character device reports as not found, so ask whether it exists.
+  if (await File(path).exists()) {
+    throw FileSystemException(
+      'Not a regular file (a device or a named pipe, say)',
+      path,
+    );
+  }
+}
+
 /// The size of [file] in bytes when [file] is a `File`, read without
 /// reading its content.
 Future<int?> platformFileLength(Object? file) async =>
