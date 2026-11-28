@@ -12,6 +12,9 @@
 - `FitParser.parseBytes` reads a `Uint8List` view into a larger buffer correctly.
 - Extension namespaces resolve the same with every supported `xml` version: `xml:` is the XML namespace, and `xmlns=""` means none.
 
+### Added
+- `SECURITY.md`: how to report a problem privately.
+
 ## 0.9.0
 ### Breaking
 - `ActivityImportResult.format` and `ActivityConversionResult.sourceFormat` are nullable; they're null when no format was given and none could be detected.

@@ -43,6 +43,12 @@ jobs:
           dart pub global activate coverage
           dart pub global run coverage:format_coverage --lcov --in=coverage --out=coverage/lcov.info --packages=.dart_tool/package_config.json --report-on=lib
       
+      # The pub.dev score, checked before publishing rather than after.
+      - name: Check pub.dev score
+        run: |
+          dart pub global activate pana 0.23.19
+          dart pub global run pana --no-warning --exit-code-threshold 0 .
+
       - name: Upload coverage to Codecov
         if: ${{ hashFiles('coverage/lcov.info') != '' }}
         uses: codecov/codecov-action@v4
