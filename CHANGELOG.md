@@ -4,6 +4,7 @@
 - Requires Dart 3.8 or newer (Flutter 3.32), down from 3.10.1.
 - Package description and topics updated.
 - GPX and TCX write extension content without indentation.
+- A failure inside the library is reported as `import.internal_error` or `parser.internal_error`, not as a read failure; the command line exits with 70 for it.
 
 ### Fixed
 - More robust reading and writing of unusual GPX, TCX and FIT files.

@@ -19,7 +19,7 @@ Future<_ResolvedSource> _resolveSource(
   }
   if (source is Stream<List<int>>) {
     const sniffLimit = 64 * 1024;
-    final iterator = StreamIterator(source);
+    final iterator = StreamIterator(_markSourceErrors(source));
     final consumedChunks = <List<int>>[];
     final sniffBuffer = BytesBuilder(copy: false);
     var sniffedBytes = 0;
@@ -732,6 +732,25 @@ ActivityImportResult _failedImport({
   sourceDescription: description,
   payload: Uint8List(0),
 );
+
+/// An error the caller's stream reported. Wrapped so that `import` tells it
+/// apart from an [Error] raised inside the library.
+class _SourceStreamError implements Exception {
+  _SourceStreamError(this.error);
+
+  final Object error;
+
+  @override
+  String toString() => '$error';
+}
+
+Stream<List<int>> _markSourceErrors(Stream<List<int>> source) =>
+    source.handleError(
+      (Object error, StackTrace stackTrace) => Error.throwWithStackTrace(
+        error is _SourceStreamError ? error : _SourceStreamError(error),
+        stackTrace,
+      ),
+    );
 
 class _ReplayableStreamPayload extends Stream<List<int>> {
   _ReplayableStreamPayload(Stream<List<int>> source, {this.bufferLimit})

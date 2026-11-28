@@ -112,7 +112,18 @@ Map<String, Uint8List> _mutants(Uint8List bytes, bool text, Random random) {
   return mutants;
 }
 
-/// Runs every entry point on [bytes] and returns what threw.
+/// An internal error is a library bug that the facade caught, so it fails
+/// the run like a throw would.
+void _expectNoInternalError(Iterable<ParseDiagnostic> diagnostics) {
+  for (final diagnostic in diagnostics) {
+    if (diagnostic.code.endsWith('.internal_error')) {
+      throw StateError('${diagnostic.code}: ${diagnostic.message}');
+    }
+  }
+}
+
+/// Runs every entry point on [bytes] and returns what threw or failed
+/// inside the library.
 Future<List<String>> _exercise(
   Uint8List bytes,
   ActivityFileFormat format,
@@ -133,10 +144,12 @@ Future<List<String>> _exercise(
       format: format,
       useIsolate: false,
     );
+    _expectNoInternalError(result.diagnostics);
     activity = result.activity;
   });
   await guard('import (detected)', () async {
-    await ActivityFiles.import(bytes, useIsolate: false);
+    final result = await ActivityFiles.import(bytes, useIsolate: false);
+    _expectNoInternalError(result.diagnostics);
   });
   await guard('detectFormat', () async {
     ActivityFiles.detectFormat(bytes);

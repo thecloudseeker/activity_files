@@ -36,6 +36,10 @@ class FitParser implements ActivityFormatParser {
       return _parsePayload(payload, diagnostics);
     } on FormatException catch (error) {
       return formatExceptionResult(ActivityFileFormat.fit, error);
+    } on AssertionError {
+      rethrow;
+    } on Error catch (error) {
+      return internalErrorResult(ActivityFileFormat.fit, error);
     }
   }
 
@@ -46,6 +50,10 @@ class FitParser implements ActivityFormatParser {
       return _parsePayload(payload, <ParseDiagnostic>[]);
     } on FormatException catch (error) {
       return formatExceptionResult(ActivityFileFormat.fit, error);
+    } on AssertionError {
+      rethrow;
+    } on Error catch (error) {
+      return internalErrorResult(ActivityFileFormat.fit, error);
     }
   }
 

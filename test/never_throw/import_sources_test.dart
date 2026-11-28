@@ -110,6 +110,22 @@ void main() {
       );
     });
 
+    test('a stream that reports an Error is a read failure', () async {
+      final controller = StreamController<List<int>>();
+      controller
+        ..add('<?xml version="1.0"?><gpx'.codeUnits)
+        ..addError(StateError('the source broke'))
+        ..close();
+      _expectFailure(
+        await ActivityFiles.import(
+          controller.stream,
+          format: ActivityFileFormat.gpx,
+        ),
+        'import.source.read_failed',
+        format: ActivityFileFormat.gpx,
+      );
+    });
+
     for (final (label, source) in [
       ('bytes', List<int>.filled(2048, 0x20) as Object),
       ('text', ' ' * 2048),
