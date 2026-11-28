@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // ignore_for_file: deprecated_member_use_from_same_package
-/// Deeply nested GPX and TCX extensions are read and kept without
-/// overflowing the call stack.
+/// Deeply nested GPX and TCX extensions are read, kept and written without
+/// overflowing the call stack, and export stays about the size of the input.
 library;
 
 import 'package:activity_files/activity_files.dart';
@@ -105,6 +105,39 @@ void main() {
           expectKept(result.activity);
         }
       });
+
+      test('export round-trips every level', () async {
+        final activity = ActivityParser.parse(source, format).activity;
+        for (final useIsolate in [false, true]) {
+          final export = await ActivityFiles.exportAsync(
+            activity: activity,
+            to: format,
+            useIsolate: useIsolate,
+          );
+          expect(export.hasErrors, isFalse);
+          final text = export.asString();
+          expect(text.length, lessThan(source.length * 2));
+          expectKept(ActivityParser.parse(text, format).activity);
+        }
+      });
+
+      test('every other format exports without error', () {
+        final activity = ActivityParser.parse(source, format).activity;
+        for (final to in ActivityFileFormat.values) {
+          final export = ActivityFiles.export(activity: activity, to: to);
+          expect(export.hasErrors, isFalse, reason: to.name);
+        }
+      });
+    });
+
+    test('${format.name} export of 1,000-deep extensions stays small', () {
+      final source = build(1000);
+      final activity = ActivityParser.parse(source, format).activity;
+      final text = ActivityFiles.export(
+        activity: activity,
+        to: format,
+      ).asString();
+      expect(text.length, lessThan(source.length * 10));
     });
   }
 
@@ -138,5 +171,40 @@ void main() {
       'u': 'urn:w',
       'q': null,
     });
+  });
+
+  test('extension text and attributes are escaped on export', () {
+    final activity = RawActivity(
+      points: [
+        GeoPoint(
+          latitude: 47,
+          longitude: 8,
+          time: DateTime.utc(2024),
+          gpxExtensions: [
+            GpxExtensionNode(
+              name: 'note',
+              namespacePrefix: 'x',
+              namespaceUri: 'urn:test',
+              value: 'a < b & c ]]> d',
+              attributes: {'q': 'say "hi" & <go>'},
+              children: [GpxExtensionNode(name: 'empty')],
+            ),
+          ],
+        ),
+      ],
+    );
+    final text = ActivityFiles.export(
+      activity: activity,
+      to: ActivityFileFormat.gpx,
+    ).asString();
+    final node = ActivityParser.parse(
+      text,
+      ActivityFileFormat.gpx,
+    ).activity.points.single.gpxExtensions!.single;
+    expect(node.name, 'note');
+    expect(node.namespacePrefix, 'x');
+    expect(node.value, 'a < b & c ]]> d');
+    expect(node.attributes, {'q': 'say "hi" & <go>'});
+    expect(node.children.single.name, 'empty');
   });
 }

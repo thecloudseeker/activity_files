@@ -3,6 +3,7 @@
 ### Changed
 - Requires Dart 3.8 or newer (Flutter 3.32), down from 3.10.1.
 - Package description and topics updated.
+- GPX and TCX write extension content without indentation.
 
 ### Fixed
 - More robust reading and writing of unusual GPX, TCX and FIT files.

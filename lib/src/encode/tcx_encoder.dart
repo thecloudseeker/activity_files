@@ -9,6 +9,7 @@ import '../stable_sort.dart';
 import 'activity_encoder.dart';
 import 'encoder_options.dart';
 import 'encoder_utils.dart';
+import 'extension_xml.dart';
 
 /// Namespace URI hardcoded to the `ns3` prefix for TPX/LX elements
 /// everywhere this encoder writes them.
@@ -37,10 +38,16 @@ class TcxEncoder implements ActivityFormatEncoder {
     final trackExtensions = activity.gpxTrackExtensions;
     final namespaceRegistry = <String, String>{};
     for (final extension in metadataExtensions) {
-      _collectExtensionNamespaces(extension, namespaceRegistry);
+      forEachExtensionNode(
+        extension,
+        (node) => _registerNamespace(node, namespaceRegistry),
+      );
     }
     for (final extension in trackExtensions) {
-      _collectExtensionNamespaces(extension, namespaceRegistry);
+      forEachExtensionNode(
+        extension,
+        (node) => _registerNamespace(node, namespaceRegistry),
+      );
     }
     // The `ns3` prefix is reserved below for Garmin's own ActivityExtension
     // (TPX/LX), hardcoded at every write site rather than looked up, so it
@@ -532,7 +539,7 @@ class TcxEncoder implements ActivityFormatEncoder {
                             );
                           }
                           for (final extension in metadataExtensions) {
-                            _writeExtensionNode(
+                            writeExtensionNode(
                               builder,
                               extension,
                               prefixRemap: extensionPrefixRemap,
@@ -547,7 +554,7 @@ class TcxEncoder implements ActivityFormatEncoder {
                               attributes: const {'xmlns': libraryNamespace},
                               nest: () {
                                 for (final extension in trackExtensions) {
-                                  _writeExtensionNode(
+                                  writeExtensionNode(
                                     builder,
                                     extension,
                                     prefixRemap: extensionPrefixRemap,
@@ -578,7 +585,7 @@ class TcxEncoder implements ActivityFormatEncoder {
         }
       },
     );
-    return builder.buildDocument().toXmlString(pretty: true, indent: '  ');
+    return serializeDocument(builder);
   }
 
   String _emptyDocument(String tcxNamespace) {
@@ -598,7 +605,7 @@ class TcxEncoder implements ActivityFormatEncoder {
         builder.element('Activities');
       },
     );
-    return builder.buildDocument().toXmlString(pretty: true, indent: '  ');
+    return serializeDocument(builder);
   }
 
   String _sportLabel(Sport sport) => switch (sport) {
@@ -681,41 +688,6 @@ double? _valueWithin(double? value, Duration? delta, Duration tolerance) {
   return delta <= tolerance ? value : null;
 }
 
-void _collectExtensionNamespaces(
-  GpxExtensionNode node,
-  Map<String, String> registry,
-) {
-  final prefix = node.namespacePrefix;
-  final uri = node.namespaceUri;
-  if (prefix != null && uri != null && !registry.containsKey(prefix)) {
-    registry[prefix] = extensionNamespaceForExport(uri);
-  }
-  for (final child in node.children) {
-    _collectExtensionNamespaces(child, registry);
-  }
-}
-
-void _writeExtensionNode(
-  XmlBuilder builder,
-  GpxExtensionNode node, {
-  Map<String, String> prefixRemap = const {},
-}) {
-  final prefix = prefixRemap[node.namespacePrefix] ?? node.namespacePrefix;
-  final qualified = prefix != null ? '$prefix:${node.name}' : node.name;
-  builder.element(
-    qualified,
-    attributes: node.attributes,
-    nest: () {
-      if (node.value != null) {
-        builder.text(node.value!);
-      }
-      for (final child in node.children) {
-        _writeExtensionNode(builder, child, prefixRemap: prefixRemap);
-      }
-    },
-  );
-}
-
 /// The `<Creator xsi:type="Device_t">` fields, or null unless all four are
 /// known: the schema requires Name, UnitId, ProductID and Version, and none
 /// is invented.
@@ -762,4 +734,12 @@ _tcxDeviceCreator(ActivityDeviceMetadata? device, String? creatorLabel) {
     productId: productId,
     version: numbers.cast<int>(),
   );
+}
+
+void _registerNamespace(GpxExtensionNode node, Map<String, String> registry) {
+  final prefix = node.namespacePrefix;
+  final uri = node.namespaceUri;
+  if (prefix != null && uri != null && !registry.containsKey(prefix)) {
+    registry[prefix] = extensionNamespaceForExport(uri);
+  }
 }
