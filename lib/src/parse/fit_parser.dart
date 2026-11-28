@@ -175,6 +175,7 @@ class FitParser implements ActivityFormatParser {
 
     // Keep definition state in-order as records appear in the stream.
     final definitions = <int, _FitMessageDefinition>{};
+    final resyncScan = _ResyncScan();
     final reader = _FitByteReader(payload)..position = header.headerSize;
     final lastTimestamps = <int, int>{};
     int? lastKnownTimestamp;
@@ -391,6 +392,7 @@ class FitParser implements ActivityFormatParser {
         }
       }
       definitions.clear();
+      resyncScan.reset();
       lastTimestamps.clear();
       lastKnownTimestamp = null;
       developerFieldNames.clear();
@@ -471,6 +473,7 @@ class FitParser implements ActivityFormatParser {
           reader,
           math.min(dataLimit, payload.length),
           definitions,
+          resyncScan,
         );
         if (!resynced && reader.position <= progressBeforeResync) {
           if (reader.position < dataLimit) {
@@ -1381,16 +1384,40 @@ class FitParser implements ActivityFormatParser {
   }
 }
 
+/// The stretch of a data section that a failed resync already probed.
+///
+/// Whether a definition can be read at a position depends only on the bytes
+/// and the data limit, so a position that failed once fails again. A resync
+/// that starts inside the stretch continues from its end instead of probing
+/// the same bytes again; the result is the same, without the repeated work.
+class _ResyncScan {
+  int from = 0;
+  int until = 0;
+  int dataLimit = -1;
+
+  void reset() => dataLimit = -1;
+}
+
 bool _resyncToDefinition(
   Uint8List payload,
   _FitByteReader reader,
   int dataLimit,
   Map<int, _FitMessageDefinition> definitions,
+  _ResyncScan scanned,
 ) {
   final start = reader.position;
   const maxScanBytes = 2048;
   final scanEnd = math.min(dataLimit, start + maxScanBytes);
-  var cursor = start;
+  final continues =
+      scanned.dataLimit == dataLimit &&
+      start >= scanned.from &&
+      start <= scanned.until;
+  var cursor = continues ? math.max(start, scanned.until) : start;
+  if (!continues) {
+    scanned
+      ..from = start
+      ..dataLimit = dataLimit;
+  }
   while (cursor < scanEnd - 6) {
     final recordHeader = payload[cursor];
     final isCompressed = (recordHeader & 0x80) != 0;
@@ -1415,8 +1442,10 @@ bool _resyncToDefinition(
     }
     definitions[localType] = definition;
     reader.position = probe.position;
+    scanned.reset();
     return true;
   }
+  scanned.until = math.max(scanned.until, cursor);
   return false;
 }
 
