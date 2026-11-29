@@ -12,19 +12,18 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
+      # The lockfile is not tracked, so the key follows pubspec.yaml.
       - name: Cache pub packages
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.pub-cache
-            .dart_tool
-          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock') }}
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('pubspec.yaml') }}
           restore-keys: |
             ${{ runner.os }}-pub-
       
-      - uses: dart-lang/setup-dart@9a04e6d73cca37bd455e0608d7e5092f881fd603
+      - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
       
       - name: Install dependencies
         run: dart pub get
@@ -40,7 +39,7 @@ jobs:
       
       - name: Format coverage
         run: |
-          dart pub global activate coverage
+          dart pub global activate coverage 1.16.0
           dart pub global run coverage:format_coverage --lcov --in=coverage --out=coverage/lcov.info --packages=.dart_tool/package_config.json --report-on=lib
       
       # The pub.dev score, checked before publishing rather than after.
@@ -51,7 +50,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         if: ${{ hashFiles('coverage/lcov.info') != '' }}
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage/lcov.info
@@ -70,9 +69,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dart-lang/setup-dart@9a04e6d73cca37bd455e0608d7e5092f881fd603
+      - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
         with:
           sdk: 3.8.0
 
@@ -98,7 +97,8 @@ jobs:
       contents: read
     steps:
       # RELEASE_TOKEN is a PAT with `contents: write` on this repo, stored as
-      # a repo secret — not the default GITHUB_TOKEN. GitHub suppresses other
+      # a repo secret, not the default GITHUB_TOKEN. It is used only for the
+      # push and the release, never stored in .git/config. GitHub suppresses other
       # workflows from being triggered by GITHUB_TOKEN-authored pushes, so a
       # tag pushed that way would never fire publish.yml's `on: push: tags:`
       # listener below. Separately, pub.dev's trusted-publisher check requires
@@ -106,10 +106,10 @@ jobs:
       # actual tag ref (ref_type == 'tag') — calling the publish workflow
       # directly from this branch-triggered run doesn't satisfy that, so
       # publishing has to happen via publish.yml's own tag-triggered run.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }}
+          persist-credentials: false
 
       - name: Read pubspec version
         id: version
@@ -120,15 +120,18 @@ jobs:
       # Idempotent: a push to main whose version already has a tag (e.g. a
       # docs-only follow-up commit) just skips instead of failing.
       - name: Create and push tag if missing
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          TAG="v${{ steps.version.outputs.version }}"
+          TAG="v$VERSION"
           if git rev-parse "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "Tag $TAG already exists, skipping."
           else
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git tag -a "$TAG" -m "$TAG"
-            git push origin "$TAG"
+            git push "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
           fi
 
       # The release body is the CHANGELOG section for this version, verbatim:
@@ -137,8 +140,9 @@ jobs:
       # loudly on a missing section is deliberate — a version bump with no
       # CHANGELOG entry should stop the release, not produce an empty one.
       - name: Extract changelog section
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
           awk -v ver="## $VERSION" '
             $0 == ver { found = 1; next }
             found && /^## / { exit }
@@ -160,8 +164,8 @@ jobs:
       - name: Create GitHub release if missing
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
           TAG="v$VERSION"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists, skipping."
