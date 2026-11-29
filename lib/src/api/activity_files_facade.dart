@@ -154,6 +154,19 @@ class ActivityFiles {
         suggestedFix:
             'Raise maxPayloadBytes, or leave it out for the soft default.',
       );
+    } on AssertionError {
+      rethrow;
+    } on Error catch (error) {
+      // An Error is a bug in the library, not a problem with the source.
+      return _failedImport(
+        code: 'import.internal_error',
+        message:
+            'Importing failed inside activity_files (${error.runtimeType}). '
+            'This is a bug in the library, not in the source.',
+        description: _describeSource(source),
+        format: format ?? _formatFromSourcePath(source),
+        suggestedFix: 'Report it with the file that caused it.',
+      );
     } catch (error) {
       // Anything else comes from the source itself, such as a stream that
       // reports an error while it is read.

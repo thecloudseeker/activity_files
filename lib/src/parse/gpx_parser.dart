@@ -4,6 +4,7 @@ import 'package:xml/xml.dart';
 import '../geo_math.dart';
 import '../models.dart';
 import 'activity_parser.dart';
+import 'extension_nodes.dart';
 import 'library_extensions.dart';
 import 'number_utils.dart';
 import 'parse_result.dart';
@@ -131,7 +132,7 @@ class GpxParser implements ActivityFormatParser {
         device ??= readLibraryDevice(child);
         return;
       }
-      metadataExtensions.add(_extensionNodeFromXml(child));
+      metadataExtensions.add(extensionNodeFromXml(child));
     }
 
     void readExtensions(XmlElement extensions) =>
@@ -182,11 +183,11 @@ class GpxParser implements ActivityFormatParser {
       final trkExtensions = <GpxExtensionNode>[];
       for (final child in trk.childElements) {
         if (child.name.local == 'extensions') {
-          trkExtensions.addAll(_extensionChildrenToNodes(child));
+          trkExtensions.addAll(extensionNodesFromChildren(child));
         } else if (isForeign(child) && !isLibraryElement(child, 'type')) {
           // The library's own <type> carries a GPX 1.0 track type, read
           // with the other track texts.
-          trkExtensions.add(_extensionNodeFromXml(child));
+          trkExtensions.add(extensionNodeFromXml(child));
         }
       }
 
@@ -347,7 +348,7 @@ class GpxParser implements ActivityFormatParser {
             } else {
               // Preserve unrecognized point-level extension elements for
               // lossless round-trips.
-              (pointExtensions ??= []).add(_extensionNodeFromXml(tpext));
+              (pointExtensions ??= []).add(extensionNodeFromXml(tpext));
             }
           }
           final point = GeoPoint(
@@ -565,14 +566,14 @@ GeoPoint? _parseGpxPoint(
         break;
       case 'extensions':
         for (final ext in child.childElements) {
-          (extensions ??= []).add(_extensionNodeFromXml(ext));
+          (extensions ??= []).add(extensionNodeFromXml(ext));
         }
         break;
       default:
         // GPX 1.0 puts foreign elements directly in the point.
         final uri = child.name.namespaceUri;
         if (uri != null && uri.isNotEmpty && uri != element.name.namespaceUri) {
-          (extensions ??= []).add(_extensionNodeFromXml(child));
+          (extensions ??= []).add(extensionNodeFromXml(child));
         } else if (GpxParser._pointAttributeElements.contains(local)) {
           final value = child.innerText.trim();
           if (value.isNotEmpty) (attributes ??= {})[local] = value;
@@ -640,43 +641,6 @@ Map<String, String?> _batchTrackTexts(XmlElement trackElement) {
     }
   }
   return texts;
-}
-
-List<GpxExtensionNode> _extensionChildrenToNodes(XmlElement extensionsElement) {
-  // Use childElements directly instead of children.whereType for efficiency
-  final nodes = <GpxExtensionNode>[];
-  for (final child in extensionsElement.childElements) {
-    nodes.add(_extensionNodeFromXml(child));
-  }
-  return nodes;
-}
-
-GpxExtensionNode _extensionNodeFromXml(XmlElement element) {
-  final attributes = <String, String>{
-    for (final attribute in element.attributes)
-      attribute.name.prefix != null && attribute.name.prefix!.isNotEmpty
-              ? '${attribute.name.prefix}:${attribute.name.local}'
-              : attribute.name.local:
-          attribute.value,
-  };
-  // Optimize text content extraction
-  String? textContent;
-  for (final child in element.children) {
-    if (child is XmlText) {
-      final trimmed = child.value.trim();
-      if (trimmed.isNotEmpty) {
-        textContent = (textContent ?? '') + trimmed;
-      }
-    }
-  }
-  return GpxExtensionNode(
-    name: element.name.local,
-    namespacePrefix: element.name.prefix,
-    namespaceUri: element.name.namespaceUri,
-    value: textContent,
-    attributes: attributes,
-    children: element.childElements.map(_extensionNodeFromXml),
-  );
 }
 
 /// Internal data holder for one parsed GPX `<trk>` element.

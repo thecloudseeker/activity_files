@@ -88,6 +88,8 @@ void _refuseFailedSource(
         );
       case 'import.payload.too_large' || 'import.source.read_failed':
         throw _FileFailure(_firstLine(d.message), _exitData);
+      case 'import.internal_error':
+        throw _FileFailure(_firstLine(d.message), _exitSoftware);
     }
   }
 }

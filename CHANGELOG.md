@@ -1,4 +1,20 @@
 # Changelog
+## 0.9.1
+### Changed
+- Requires Dart 3.8 or newer (Flutter 3.32), down from 3.10.1.
+- Package description and topics updated.
+- GPX and TCX write extension content without indentation.
+- A failure inside the library is reported as `import.internal_error` or `parser.internal_error`, not as a read failure; the command line exits with 70 for it.
+- `import` refuses a file that is not a regular file, such as a device or a named pipe, with `import.source.unreadable`.
+
+### Fixed
+- More robust reading and writing of unusual GPX, TCX and FIT files.
+- `FitParser.parseBytes` reads a `Uint8List` view into a larger buffer correctly.
+- Extension namespaces resolve the same with every supported `xml` version: `xml:` is the XML namespace, and `xmlns=""` means none.
+
+### Added
+- `SECURITY.md`: how to report a problem privately.
+
 ## 0.9.0
 ### Breaking
 - `ActivityImportResult.format` and `ActivityConversionResult.sourceFormat` are nullable; they're null when no format was given and none could be detected.

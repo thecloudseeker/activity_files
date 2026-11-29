@@ -101,6 +101,10 @@ class ParserRouter {
       return parser.parse(input);
     } on FormatException catch (error) {
       return formatExceptionResult(format, error);
+    } on AssertionError {
+      rethrow;
+    } on Error catch (error) {
+      return internalErrorResult(format, error);
     }
   }
 
@@ -132,6 +136,10 @@ class ParserRouter {
       };
     } on FormatException catch (error) {
       return formatExceptionResult(format, error);
+    } on AssertionError {
+      rethrow;
+    } on Error catch (error) {
+      return internalErrorResult(format, error);
     }
   }
 
@@ -248,6 +256,31 @@ ActivityParseResult formatExceptionResult(
         code: 'parser.format_exception',
         message:
             'Failed to parse $formatName payload: $message. Hint: For GPX/TCX/CSV/GeoJSON, ensure the text encoding matches the file (`encoding` parameter). For FIT, pass raw bytes via `parseBytes`/`import(File)` instead of base64 text and check integrity. If the input is ambiguous, provide `format` explicitly.',
+        node: ParseNodeReference(path: '${format.name}.document'),
+      ),
+    ],
+  );
+}
+
+/// The result for a parser that failed on a bug of its own rather than on
+/// the input: an empty activity with a `parser.internal_error` diagnostic,
+/// so the caller is told instead of the error escaping.
+ActivityParseResult internalErrorResult(
+  ActivityFileFormat format,
+  Error error,
+) {
+  final formatName = format.name.toUpperCase();
+  return ActivityParseResult(
+    activity: RawActivity(),
+    diagnostics: <ParseDiagnostic>[
+      ParseDiagnostic(
+        severity: ParseSeverity.error,
+        code: 'parser.internal_error',
+        message:
+            'Reading the $formatName payload failed inside activity_files '
+            '(${error.runtimeType}). This is a bug in the library, not in the '
+            'file.',
+        suggestedFix: 'Report it with the file that caused it.',
         node: ParseNodeReference(path: '${format.name}.document'),
       ),
     ],

@@ -49,6 +49,34 @@ void main() {
       );
     });
 
+    test('a device, as a file and as a path, at once', () async {
+      for (final source in <Object>[File('/dev/zero'), '/dev/zero']) {
+        _expectFailure(
+          await ActivityFiles.import(
+            source,
+            format: ActivityFileFormat.gpx,
+            // ignore: deprecated_member_use_from_same_package
+            allowFilePaths: true,
+          ).timeout(const Duration(seconds: 5)),
+          'import.source.unreadable',
+          format: ActivityFileFormat.gpx,
+        );
+      }
+    }, testOn: '!windows');
+
+    test('a named pipe, at once', () async {
+      final pipe = '${_dir.path}/pipe.gpx';
+      final made = await Process.run('mkfifo', [pipe]);
+      expect(made.exitCode, 0);
+      _expectFailure(
+        await ActivityFiles.import(
+          File(pipe),
+        ).timeout(const Duration(seconds: 5)),
+        'import.source.unreadable',
+        format: ActivityFileFormat.gpx,
+      );
+    }, testOn: '!windows');
+
     test('a directory passed as a file', () async {
       _expectFailure(
         await ActivityFiles.import(File(_dir.path)),
@@ -103,6 +131,22 @@ void main() {
       _expectFailure(
         await ActivityFiles.import(
           Stream<List<int>>.error(const FileSystemException('boom')),
+          format: ActivityFileFormat.gpx,
+        ),
+        'import.source.read_failed',
+        format: ActivityFileFormat.gpx,
+      );
+    });
+
+    test('a stream that reports an Error is a read failure', () async {
+      final controller = StreamController<List<int>>();
+      controller
+        ..add('<?xml version="1.0"?><gpx'.codeUnits)
+        ..addError(StateError('the source broke'))
+        ..close();
+      _expectFailure(
+        await ActivityFiles.import(
+          controller.stream,
           format: ActivityFileFormat.gpx,
         ),
         'import.source.read_failed',

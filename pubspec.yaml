@@ -1,22 +1,22 @@
 name: activity_files
 description: >
-  A pure Dart toolkit for parsing, editing, validating, and converting workout activity files in GPX, TCX, FIT, GeoJSON, and CSV formats.
-version: 0.9.0
+  A pure Dart toolkit for parsing, editing, validating, and converting workout activity files: GPX, TCX and Garmin FIT files, plus GeoJSON and CSV.
+version: 0.9.1
 homepage: https://eikedreier.com/
 repository: https://github.com/thecloudseeker/activity_files
 issue_tracker: https://github.com/thecloudseeker/activity_files/issues
 topics:
-  - health
+  - gpx
+  - fit
+  - tcx
+  - garmin
   - fitness
-  - workout
-  - converter
-  - sports
 
 executables:
   activity_files: activity_files
 
 environment:
-  sdk: ^3.10.1
+  sdk: ^3.8.0
 
 dependencies:
   args: ^2.7.0

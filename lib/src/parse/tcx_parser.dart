@@ -3,6 +3,7 @@ import 'package:xml/xml.dart';
 import '../library_namespace.dart';
 import '../models.dart';
 import 'activity_parser.dart';
+import 'extension_nodes.dart';
 import 'library_extensions.dart';
 import 'number_utils.dart';
 import 'parse_result.dart';
@@ -167,13 +168,13 @@ class TcxParser implements ActivityFormatParser {
             libraryForm = true;
             extensionDevice ??= readLibraryDevice(extension);
           } else if (isLibraryElement(extension, 'trackExtensions')) {
-            trackExtensions.addAll(_parseExtensionChildren(extension));
+            trackExtensions.addAll(extensionNodesFromChildren(extension));
           } else if (isLibraryElement(extension, 'creator')) {
             libraryForm = true;
             final label = extension.innerText.trim();
             if (label.isNotEmpty) extensionCreator ??= label;
           } else {
-            metadataExtensions.add(_extensionNodeFromXml(extension));
+            metadataExtensions.add(extensionNodeFromXml(extension));
           }
         }
       }
@@ -304,7 +305,7 @@ class TcxParser implements ActivityFormatParser {
         for (final track in tracks) {
           for (final child in track.childElements) {
             if (child.name.local == 'Extensions') {
-              trackExtensions.addAll(_parseExtensionChildren(child));
+              trackExtensions.addAll(extensionNodesFromChildren(child));
             }
           }
           for (final trackpoint in _childElements(track, 'Trackpoint')) {
@@ -764,41 +765,4 @@ String? _firstText(XmlElement element, String localName) {
   if (child == null) return null;
   final text = child.innerText.trim();
   return text.isEmpty ? null : text;
-}
-
-List<GpxExtensionNode> _parseExtensionChildren(XmlElement extensionsElement) {
-  // Use childElements directly instead of children.whereType for efficiency
-  final nodes = <GpxExtensionNode>[];
-  for (final child in extensionsElement.childElements) {
-    nodes.add(_extensionNodeFromXml(child));
-  }
-  return nodes;
-}
-
-GpxExtensionNode _extensionNodeFromXml(XmlElement element) {
-  final attributes = <String, String>{
-    for (final attribute in element.attributes)
-      attribute.name.prefix != null && attribute.name.prefix!.isNotEmpty
-              ? '${attribute.name.prefix}:${attribute.name.local}'
-              : attribute.name.local:
-          attribute.value,
-  };
-  // Optimize text content extraction
-  String? textContent;
-  for (final child in element.children) {
-    if (child is XmlText) {
-      final trimmed = child.value.trim();
-      if (trimmed.isNotEmpty) {
-        textContent = (textContent ?? '') + trimmed;
-      }
-    }
-  }
-  return GpxExtensionNode(
-    name: element.name.local,
-    namespacePrefix: element.name.prefix,
-    namespaceUri: element.name.namespaceUri,
-    value: textContent,
-    attributes: attributes,
-    children: element.childElements.map(_extensionNodeFromXml),
-  );
 }

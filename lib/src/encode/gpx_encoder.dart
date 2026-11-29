@@ -9,6 +9,7 @@ import '../stable_sort.dart';
 import 'activity_encoder.dart';
 import 'encoder_options.dart';
 import 'encoder_utils.dart';
+import 'extension_xml.dart';
 
 /// Encoder for the GPX file format.
 class GpxEncoder implements ActivityFormatEncoder {
@@ -28,7 +29,10 @@ class GpxEncoder implements ActivityFormatEncoder {
       for (final track in tracks)
         for (final point in track.points) ...?point.gpxExtensions,
     ]) {
-      _collectExtensionNamespaces(extension, namespaceRegistry);
+      forEachExtensionNode(
+        extension,
+        (node) => _registerNamespace(node, namespaceRegistry),
+      );
     }
     final builder = XmlBuilder();
     builder.processing('xml', 'version="1.0" encoding="UTF-8"');
@@ -174,7 +178,7 @@ class GpxEncoder implements ActivityFormatEncoder {
         }
       },
     );
-    return builder.buildDocument().toXmlString(pretty: true, indent: '  ');
+    return serializeDocument(builder);
   }
 
   void _writeTrack({
@@ -206,7 +210,7 @@ class GpxEncoder implements ActivityFormatEncoder {
             nest: trackType,
           );
           for (final extension in trackExtensions) {
-            _writeExtensionNode(builder, extension);
+            writeExtensionNode(builder, extension);
           }
         } else {
           builder.element('type', nest: trackType);
@@ -215,7 +219,7 @@ class GpxEncoder implements ActivityFormatEncoder {
               'extensions',
               nest: () {
                 for (final extension in trackExtensions) {
-                  _writeExtensionNode(builder, extension);
+                  writeExtensionNode(builder, extension);
                 }
               },
             );
@@ -300,7 +304,7 @@ class GpxEncoder implements ActivityFormatEncoder {
                         // source file (lossless round-trip).
                         if (hasPointExtensions) {
                           for (final extension in pointExtensions) {
-                            _writeExtensionNode(builder, extension);
+                            writeExtensionNode(builder, extension);
                           }
                         }
                       });
@@ -345,7 +349,7 @@ class GpxEncoder implements ActivityFormatEncoder {
         if (extensions != null && extensions.isNotEmpty) {
           _writeExtensions(builder, options, () {
             for (final extension in extensions) {
-              _writeExtensionNode(builder, extension);
+              writeExtensionNode(builder, extension);
             }
           });
         }
@@ -518,38 +522,6 @@ double? _valueWithin(double? value, Duration? delta, Duration tolerance) {
   return delta <= tolerance ? value : null;
 }
 
-void _collectExtensionNamespaces(
-  GpxExtensionNode node,
-  Map<String, String> registry,
-) {
-  final prefix = node.namespacePrefix;
-  final uri = node.namespaceUri;
-  if (prefix != null && uri != null && !registry.containsKey(prefix)) {
-    registry[prefix] = extensionNamespaceForExport(uri);
-  }
-  for (final child in node.children) {
-    _collectExtensionNamespaces(child, registry);
-  }
-}
-
-void _writeExtensionNode(XmlBuilder builder, GpxExtensionNode node) {
-  final qualified = node.namespacePrefix != null
-      ? '${node.namespacePrefix}:${node.name}'
-      : node.name;
-  builder.element(
-    qualified,
-    attributes: node.attributes,
-    nest: () {
-      if (node.value != null) {
-        builder.text(node.value!);
-      }
-      for (final child in node.children) {
-        _writeExtensionNode(builder, child);
-      }
-    },
-  );
-}
-
 bool _isGpx10(EncoderOptions options) => options.gpxVersion == GpxVersion.v1_0;
 
 /// Writes extension content: inside `<extensions>` in GPX 1.1, and directly
@@ -578,7 +550,7 @@ void _writeFileExtensions(
     // A deviceNode() the caller added is the same device; it is written
     // once, from activity.device.
     if (device != null && _isLibraryDeviceNode(extension)) continue;
-    _writeExtensionNode(builder, extension);
+    writeExtensionNode(builder, extension);
   }
 }
 
@@ -586,3 +558,11 @@ bool _isLibraryDeviceNode(GpxExtensionNode node) =>
     node.name == 'device' &&
     (node.namespaceUri == defaultExtensionNamespace ||
         node.namespaceUri == legacyExtensionNamespace);
+
+void _registerNamespace(GpxExtensionNode node, Map<String, String> registry) {
+  final prefix = node.namespacePrefix;
+  final uri = node.namespaceUri;
+  if (prefix != null && uri != null && !registry.containsKey(prefix)) {
+    registry[prefix] = extensionNamespaceForExport(uri);
+  }
+}

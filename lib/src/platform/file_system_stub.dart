@@ -11,6 +11,11 @@ bool isPlatformFile(Object? value) => false;
 /// Stub implementation always returns `null`.
 String? platformFilePath(Object? file) => null;
 
+/// Refuses [path] when it is not a regular file.
+///
+/// Stub implementation for platforms without `dart:io`; does nothing.
+Future<void> requireRegularFile(String path) async {}
+
 /// The size of [file] in bytes, or `null` when unsupported.
 ///
 /// Stub implementation for platforms without `dart:io`; always returns `null`.

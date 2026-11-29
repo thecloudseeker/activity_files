@@ -410,31 +410,57 @@ class ExportSerialization {
     );
   }
 
-  static Map<String, Object?> extensionNodeToJson(GpxExtensionNode node) => {
-    'name': node.name,
-    'prefix': node.namespacePrefix,
-    'uri': node.namespaceUri,
-    'value': node.value,
-    'attributes': node.attributes,
-    'children': [for (final child in node.children) extensionNodeToJson(child)],
-  };
+  /// [root] and everything below it as nested maps. Built with an explicit
+  /// stack, so a deeply nested extension cannot overflow the call stack.
+  static Map<String, Object?> extensionNodeToJson(GpxExtensionNode root) {
+    Map<String, Object?> shell(GpxExtensionNode node) => {
+      'name': node.name,
+      'prefix': node.namespacePrefix,
+      'uri': node.namespaceUri,
+      'value': node.value,
+      'attributes': node.attributes,
+      'children': <Object?>[],
+    };
+    final rootJson = shell(root);
+    final pending = <(GpxExtensionNode, List<Object?>)>[
+      (root, rootJson['children']! as List<Object?>),
+    ];
+    while (pending.isNotEmpty) {
+      final (node, children) = pending.removeLast();
+      for (final child in node.children) {
+        final childJson = shell(child);
+        children.add(childJson);
+        pending.add((child, childJson['children']! as List<Object?>));
+      }
+    }
+    return rootJson;
+  }
 
-  static GpxExtensionNode extensionNodeFromJson(Map<String, Object?> data) =>
-      GpxExtensionNode(
-        name: data['name'] as String,
-        namespacePrefix: data['prefix'] as String?,
-        namespaceUri: data['uri'] as String?,
-        value: data['value'] as String?,
-        attributes:
-            (data['attributes'] as Map?)?.cast<String, String>() ??
-            const <String, String>{},
-        children: (data['children'] as List<dynamic>)
-            .map(
-              (child) =>
-                  extensionNodeFromJson((child as Map).cast<String, Object?>()),
-            )
-            .toList(growable: false),
-      );
+  /// The node [extensionNodeToJson] wrote, built bottom up with an explicit
+  /// stack.
+  static GpxExtensionNode extensionNodeFromJson(Map<String, Object?> data) {
+    final stack = <_PendingJsonNode>[_PendingJsonNode(data)];
+    GpxExtensionNode? root;
+    while (stack.isNotEmpty) {
+      final top = stack.last;
+      if (top.childData.moveNext()) {
+        stack.add(
+          _PendingJsonNode(
+            (top.childData.current! as Map).cast<String, Object?>(),
+          ),
+        );
+        continue;
+      }
+      stack.removeLast();
+      final node = top.build();
+      if (stack.isEmpty) {
+        root = node;
+      } else {
+        stack.last.children.add(node);
+      }
+    }
+    return root!;
+  }
 
   static Map<String, Object?> encoderOptionsToJson(EncoderOptions options) => {
     'defaultMaxDeltaMicros': options.defaultMaxDelta.inMicroseconds,
@@ -624,4 +650,24 @@ class ExportSerialization {
         return GeojsonGeometry.lineString;
     }
   }
+}
+
+class _PendingJsonNode {
+  _PendingJsonNode(this.data)
+    : childData = (data['children']! as List<dynamic>).iterator;
+
+  final Map<String, Object?> data;
+  final Iterator<dynamic> childData;
+  final List<GpxExtensionNode> children = [];
+
+  GpxExtensionNode build() => GpxExtensionNode(
+    name: data['name']! as String,
+    namespacePrefix: data['prefix'] as String?,
+    namespaceUri: data['uri'] as String?,
+    value: data['value'] as String?,
+    attributes:
+        (data['attributes'] as Map?)?.cast<String, String>() ??
+        const <String, String>{},
+    children: children,
+  );
 }
