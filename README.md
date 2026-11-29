@@ -41,7 +41,7 @@ A pure Dart toolkit for parsing, editing, validating, and converting workout act
 
 [Open an issue](https://github.com/thecloudseeker/activity_files/issues/new/choose) with a sample file and what you expected vs. got. A file that crashes, hangs or exhausts memory goes through a private report instead, see [SECURITY.md](SECURITY.md).
 
-Real-world GPX, TCX, FIT, GeoJSON, and CSV files are also highly appreciated. The library is validated against a private testbed of 692 real-world GPX, TCX, FIT and GeoJSON files from 4 device makers (e.g. Garmin, Coros, Wahoo) and 23 tools (e.g. Strava, Garmin Connect, MapMyRun), and every new file widens it. Used for local testing only, never published or committed.
+Real-world GPX, TCX, FIT, GeoJSON and CSV files are very welcome. The library is tested against a private testbed of 1146 real-world GPX, TCX, FIT and GeoJSON files from 14 device makers (e.g. Garmin, Polar, Suunto) and 42 tools (e.g. Strava, Garmin Connect, AllTrails) and every new file widens it. Files are used for local testing only, never published or committed.
 Send to: `packages@eikedreier.com`
 
 ## Quick links
@@ -58,7 +58,7 @@ Add the package to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  activity_files: ^0.9.0
+  activity_files: ^0.9.1
 ```
 
 Then install dependencies:

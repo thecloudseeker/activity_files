@@ -13,6 +13,6 @@ the device's serial number.
 `test/data/multitrackgpx.gpx` from
 [togeojson](https://github.com/placemark/togeojson), as of commit
 [`9f0ce09a`](https://github.com/placemark/togeojson/blob/9f0ce09a/test/data/multitrackgpx.gpx)
-(2014, all 5,235 track points; later versions of the file are shorter). The
+(2014, all 5235 track points; later versions of the file are shorter). The
 project was under the WTFPL then and is under the BSD 2-Clause License
 today. The recording is from a Garmin device, July 2008.
