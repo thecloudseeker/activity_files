@@ -65,9 +65,9 @@ class ActivityFiles {
   /// Namespace declared for GPX extension elements this library writes when
   /// the caller supplies no namespace of its own.
   ///
-  /// It is an identifier, not a location: XML namespace names are compared by
-  /// string equality and never fetched, and this one is deliberately absent
-  /// from the `xsi:schemaLocation` the GPX encoder writes.
+  /// XML namespace names are compared by string equality. The schema for
+  /// this one is published at its name plus `.xsd`, and every GPX and TCX
+  /// file names it in `xsi:schemaLocation`.
   ///
   /// Extension nodes still carrying the previous default
   /// (`https://schemas.activityfiles.dev/extensions`), such as those parsed

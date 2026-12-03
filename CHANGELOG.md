@@ -1,4 +1,11 @@
 # Changelog
+## 0.9.2
+### Changed
+- GPX and TCX name the library's schema, `https://schemas.eikedreier.com/activity_files/v1.xsd`, in `xsi:schemaLocation`.
+
+### Fixed
+- GPX 1.0 output with a device, a creator or a track type validates.
+
 ## 0.9.1
 ### Changed
 - Requires Dart 3.8 or newer (Flutter 3.32), down from 3.10.1.

@@ -115,7 +115,8 @@ class TcxEncoder implements ActivityFormatEncoder {
       // ActivityExtension/v2 for TPX (Speed/Watts) and LX (lap power) nodes.
       'xmlns:ns3': _activityExtensionNamespace,
       'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance',
-      'xsi:schemaLocation': '$tcxNamespace $tcxSchema',
+      'xsi:schemaLocation':
+          '$tcxNamespace $tcxSchema $librarySchemaLocationPair',
     };
     namespaceRegistry.forEach((prefix, uri) {
       final key = 'xmlns:$prefix';
@@ -599,7 +600,8 @@ class TcxEncoder implements ActivityFormatEncoder {
       attributes: {
         'xmlns': tcxNamespace,
         'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance',
-        'xsi:schemaLocation': '$tcxNamespace $schemaSuffix',
+        'xsi:schemaLocation':
+            '$tcxNamespace $schemaSuffix $librarySchemaLocationPair',
       },
       nest: () {
         builder.element('Activities');

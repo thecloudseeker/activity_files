@@ -43,7 +43,8 @@ class GpxEncoder implements ActivityFormatEncoder {
         '$gpxNamespace '
         '$gpxNamespace/gpx.xsd '
         'http://www.garmin.com/xmlschemas/TrackPointExtension/v2 '
-        'http://www8.garmin.com/xmlschemas/TrackPointExtensionv2.xsd';
+        'http://www8.garmin.com/xmlschemas/TrackPointExtensionv2.xsd '
+        '$librarySchemaLocationPair';
     final rootAttributes = <String, String>{
       'creator': activity.creator ?? 'activity_files',
       'version': emitGpx10 ? '1.0' : '1.1',

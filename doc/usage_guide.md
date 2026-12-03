@@ -362,6 +362,13 @@ name/description/time fields and metadata/track extensions. Multiple tracks are
 preserved via `RawActivity.additionalTracks`; segment boundaries, waypoints and
 routes are kept in `gpxTrackSegments`, `gpxWaypoints` and `gpxRoutes`.
 
+What the library adds itself (device details, a creator label, a GPX 1.0
+track type, TCX defaulted lap fields) uses its own namespace, whose schema is
+published at <https://schemas.eikedreier.com/activity_files/v1.xsd> and named
+in every GPX and TCX file. Foreign extensions from a source file are kept as
+they are; a strict GPX 1.0 validator accepts them only when their vendor
+publishes a schema.
+
 GPX supports the full Garmin TrackPointExtension v2 schema, covering these
 channel types:
 - `Channel.heartRate` - Heart rate (BPM)
