@@ -8,6 +8,9 @@
 library;
 
 import 'dart:io';
+// The public surface is read by reflection, which only dart:mirrors offers
+// without a dependency; it still works on the VM this test runs on.
+// ignore: deprecated_member_use
 import 'dart:mirrors';
 
 import 'package:activity_files/activity_files.dart';
