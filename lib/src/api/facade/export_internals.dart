@@ -351,23 +351,32 @@ List<ParseDiagnostic> _lossyDiagnostics(
         fix: 'Export to FIT, GPX, GeoJSON, or CSV to keep the sport.',
       );
     }
-    // The TCX schema's heart rate starts at 1 bpm.
+  }
+  // The TCX and the Garmin TrackPointExtension schemas start heart rate at
+  // 1 bpm; GPX writes every other value somewhere it validates.
+  if (to == ActivityFileFormat.tcx || to == ActivityFileFormat.gpx) {
+    final heartRates = [
+      ...activity.channel(Channel.heartRate),
+      if (to == ActivityFileFormat.gpx)
+        for (final track in activity.additionalTracks)
+          ...track.channel(Channel.heartRate),
+    ];
     final zeroHeartRates =
-        activity
-            .channel(Channel.heartRate)
-            .where((s) => s.value.round() < 1)
-            .length +
-        [
-          for (final lap in activity.laps) ...[
-            lap.avgHeartRate,
-            lap.maxHeartRate,
-          ],
-        ].where((v) => v != null && v.round() < 1).length;
+        heartRates.where((s) => s.value.round() < 1).length +
+        (to == ActivityFileFormat.tcx
+            ? [
+                for (final lap in activity.laps) ...[
+                  lap.avgHeartRate,
+                  lap.maxHeartRate,
+                ],
+              ].where((v) => v != null && v.round() < 1).length
+            : 0);
     if (zeroHeartRates > 0) {
       add(
         'heart_rate_zero_dropped',
         '$zeroHeartRates heart rate value(s) below 1 bpm cannot be '
-            'represented in TCX and are dropped.',
+            'represented in ${to == ActivityFileFormat.tcx ? 'TCX' : 'GPX'} '
+            'and are dropped.',
       );
     }
   }

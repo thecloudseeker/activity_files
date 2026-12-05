@@ -2,9 +2,14 @@
 ## 0.9.2
 ### Changed
 - GPX and TCX name the library's schema, `https://schemas.eikedreier.com/activity_files/v1.xsd`, in `xsi:schemaLocation`.
+- GPX writes power as Garmin's `gpxpx:PowerInWatts` instead of `gpxtpx:power`.
+- GPX writes distance, custom channels and values a TrackPointExtension field cannot hold under the library's namespace (`<channels>`), with the channel id unchanged.
+- GPX leaves out heart rates below 1 bpm (`lossy.heart_rate_zero_dropped`).
 
 ### Fixed
+- GPX output validates against Garmin's TrackPointExtension schema, fields in its order.
 - GPX 1.0 output with a device, a creator or a track type validates.
+- GPX files with power, distance or custom channels in `gpxtpx:`, as earlier versions wrote them, still read.
 
 ## 0.9.1
 ### Changed

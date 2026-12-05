@@ -23,3 +23,11 @@ const String legacyLibraryNamespace =
 /// required lap elements the encoder filled with the schema's neutral value
 /// because the activity had none, so the parser reads them back as absent.
 const String tcxDefaultedFieldsElement = 'DefaultedFields';
+
+/// The element in a GPX track point's extensions that holds the channel
+/// values no Garmin extension defines, one [libraryChannelElement] each.
+const String libraryChannelsElement = 'channels';
+
+/// One channel value in [libraryChannelsElement], its channel id in the
+/// `id` attribute.
+const String libraryChannelElement = 'channel';

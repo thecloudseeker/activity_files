@@ -615,7 +615,7 @@ void main() {
       // Verify all sensor data is encoded
       expect(gpx, contains('<gpxtpx:hr>'));
       expect(gpx, contains('<gpxtpx:cad>'));
-      expect(gpx, contains('<gpxtpx:power>'));
+      expect(gpx, contains('<gpxpx:PowerInWatts>'));
       expect(gpx, contains('<gpxtpx:atemp>'));
       expect(gpx, contains('<gpxtpx:speed>'));
       expect(gpx, contains('<gpxtpx:course>'));

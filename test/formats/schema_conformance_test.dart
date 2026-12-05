@@ -356,8 +356,9 @@ void main() {
         final imports = [
           (official.$1, File('${schemas.path}/${official.$2}').absolute.path),
           (_libraryNamespace, File(_librarySchemaCopy).absolute.path),
-          if (File('${schemas.path}/$_tpxSchema').existsSync())
-            (_tpxNamespace, File('${schemas.path}/$_tpxSchema').absolute.path),
+          for (final (ns, name) in _garminSchemas)
+            if (File('${schemas.path}/$name').existsSync())
+              (ns, File('${schemas.path}/$name').absolute.path),
         ];
         final wrapper = File('${dir.path}/all.xsd')
           ..writeAsStringSync(
@@ -388,8 +389,16 @@ void main() {
 /// tests run offline.
 const _librarySchemaCopy = 'test/fixtures/schemas/activity_files_v1.xsd';
 const _libraryNamespace = 'https://schemas.eikedreier.com/activity_files/v1';
-const _tpxNamespace = 'http://www.garmin.com/xmlschemas/TrackPointExtension/v2';
-const _tpxSchema = 'TrackPointExtensionv2.xsd';
+const _garminSchemas = [
+  (
+    'http://www.garmin.com/xmlschemas/TrackPointExtension/v2',
+    'TrackPointExtensionv2.xsd',
+  ),
+  (
+    'http://www.garmin.com/xmlschemas/PowerExtension/v1',
+    'PowerExtensionv1.xsd',
+  ),
+];
 
 final _xmlExports = [
   (
@@ -402,8 +411,9 @@ final _xmlExports = [
 ];
 
 /// A fully populated activity: a device, a creator, a track type, a lap
-/// with defaulted fields, a waypoint, a route and, with [foreign], a track
-/// extension from a namespace without a schema.
+/// with defaulted fields, every TrackPointExtension channel, power,
+/// distance, a custom channel, a waypoint, a route and, with [foreign], a
+/// track extension from a namespace without a schema.
 String _export(
   ActivityFileFormat format,
   EncoderOptions options, {
@@ -415,6 +425,28 @@ String _export(
           Lap(startTime: _t0, endTime: _t0.add(const Duration(seconds: 30))),
         ],
       ).copyWith(
+        channels: {
+          for (final (channel, value) in [
+            (Channel.heartRate, 140.0),
+            (Channel.cadence, 85.0),
+            (Channel.power, 250.0),
+            (Channel.temperature, 18.5),
+            (Channel.waterTemperature, 12.0),
+            (Channel.depth, 2.0),
+            (Channel.speed, 3.1),
+            (Channel.course, 10.0),
+            (Channel.bearing, 12.0),
+            (Channel.distance, 100.0),
+            (Channel.custom('left leg power'), 120.0),
+          ])
+            channel: [
+              for (var i = 0; i < 4; i++)
+                Sample(
+                  time: _t0.add(Duration(seconds: i * 10)),
+                  value: value,
+                ),
+            ],
+        },
         tcxNotes: 'note',
         gpxTrackType: 'running',
         gpxTrackExtensions: [if (foreign) _trackTag],

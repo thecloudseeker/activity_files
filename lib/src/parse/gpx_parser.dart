@@ -2,6 +2,7 @@
 import 'package:xml/xml.dart';
 
 import '../geo_math.dart';
+import '../library_namespace.dart';
 import '../models.dart';
 import 'activity_parser.dart';
 import 'extension_nodes.dart';
@@ -34,6 +35,9 @@ class GpxParser implements ActivityFormatParser {
     'ageofdgpsdata',
     'dgpsid',
   };
+
+  static const _powerExtensionNamespace =
+      'http://www.garmin.com/xmlschemas/PowerExtension/v1';
 
   /// TrackPointExtension tag names mapped to channels (Garmin schema).
   static const Map<String, Channel> _tpxTagToChannel = {
@@ -316,34 +320,54 @@ class GpxParser implements ActivityFormatParser {
             );
           }
           List<GpxExtensionNode>? pointExtensions;
+          void addValue(Channel channel, String name, String valueText) {
+            if (valueText.isEmpty) return;
+            final parsed = parseFiniteDouble(valueText);
+            if (parsed == null) {
+              diagnostics.add(
+                ParseDiagnostic(
+                  severity: ParseSeverity.warning,
+                  code: 'gpx.extension.invalid_number',
+                  message:
+                      'Unparsable extension value "$valueText" for $name at $time.',
+                  node: ParseNodeReference(
+                    path: 'gpx.trk.trkseg.trkpt.extensions.$name',
+                    index: index - 1,
+                  ),
+                ),
+              );
+              return;
+            }
+            trkChannels
+                .putIfAbsent(channel, () => [])
+                .add(Sample(time: time!, value: parsed));
+          }
+
           for (final tpext in extensionNodes) {
             if (tpext.name.local == 'TrackPointExtension') {
               for (final child in tpext.childElements) {
                 final name = child.name.local;
-                final valueText = child.innerText.trim();
-                if (valueText.isEmpty) continue;
-                final parsed = parseFiniteDouble(valueText);
-                if (parsed == null) {
-                  diagnostics.add(
-                    ParseDiagnostic(
-                      severity: ParseSeverity.warning,
-                      code: 'gpx.extension.invalid_number',
-                      message:
-                          'Unparsable extension value "$valueText" for $name at $time.',
-                      node: ParseNodeReference(
-                        path: 'gpx.trk.trkseg.trkpt.extensions.$name',
-                        index: index - 1,
-                      ),
-                    ),
-                  );
+                // Known tags map to built-in channels; unknown numeric
+                // tags (as written before the library namespace held
+                // them) are preserved as custom channels.
+                addValue(
+                  _tpxTagToChannel[name] ?? Channel.custom(name),
+                  name,
+                  child.innerText.trim(),
+                );
+              }
+            } else if (tpext.name.local == 'PowerInWatts' &&
+                tpext.name.namespaceUri == _powerExtensionNamespace) {
+              addValue(Channel.power, 'PowerInWatts', tpext.innerText.trim());
+            } else if (isLibraryElement(tpext, libraryChannelsElement)) {
+              for (final child in tpext.childElements) {
+                final id = child.getAttribute('id')?.trim();
+                if (child.name.local != libraryChannelElement ||
+                    id == null ||
+                    id.isEmpty) {
                   continue;
                 }
-                // Known tags map to built-in channels; unknown numeric
-                // tags are preserved as custom channels.
-                final channel = _tpxTagToChannel[name] ?? Channel.custom(name);
-                trkChannels
-                    .putIfAbsent(channel, () => [])
-                    .add(Sample(time: time, value: parsed));
+                addValue(Channel.custom(id), id, child.innerText.trim());
               }
             } else {
               // Preserve unrecognized point-level extension elements for

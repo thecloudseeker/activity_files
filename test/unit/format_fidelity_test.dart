@@ -312,11 +312,11 @@ void main() {
         closeTo(8.5, 0.001),
       );
 
-      // Re-encoding must write the custom channel back as an extra
-      // gpxtpx: tag, so it survives a full parse -> encode -> parse cycle,
-      // not just the parse half.
+      // Re-encoding writes the custom channel into the library namespace,
+      // so it survives a full parse -> encode -> parse cycle, not just the
+      // parse half.
       final encoded = ActivityEncoder.encode(parsed, ActivityFileFormat.gpx);
-      expect(encoded, contains('<gpxtpx:vertical_osc>'));
+      expect(encoded, contains('<channel id="vertical_osc">'));
       final reparsed = ParserRouter.parseBytes(
         Uint8List.fromList(utf8.encode(encoded)),
         ActivityFileFormat.gpx,
