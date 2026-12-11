@@ -37,7 +37,7 @@
   <!-- The software that created the file, as a free label. TCX only: GPX has the creator attribute. -->
   <xs:element name="creator" type="xs:string"/>
 
-  <!-- A track's type. GPX 1.0 only, which has no trk/type of its own. -->
+  <!-- A track's or route's type. GPX 1.0 only, which has no trk/type or rte/type of its own. -->
   <xs:element name="type" type="xs:string"/>
 
   <!--

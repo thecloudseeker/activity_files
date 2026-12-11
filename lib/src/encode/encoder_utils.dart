@@ -60,3 +60,13 @@ void writeLibraryDevice(XmlBuilder builder, ActivityDeviceMetadata device) {
     },
   );
 }
+
+/// The email form GPX 1.0 accepts: letters and underscores, dot-separated,
+/// with a dotted domain.
+final RegExp _gpx10Email = RegExp(
+  r'^[\p{L}_]+(\.[\p{L}_]+)*@[\p{L}_]+(\.[\p{L}_]+)+$',
+  unicode: true,
+);
+
+/// Whether GPX 1.0's `<email>` can hold [email].
+bool gpx10HoldsEmail(String email) => _gpx10Email.hasMatch(email);

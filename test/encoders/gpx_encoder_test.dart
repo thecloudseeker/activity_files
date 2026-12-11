@@ -714,8 +714,8 @@ void main() {
     });
 
     group('Route metadata', () {
-      test('a non-standard <rte> child element (e.g. <link>) survives a '
-          'parse -> encode round trip', () {
+      test('a route link keeps its href and text through a parse -> encode '
+          'round trip', () {
         const gpx = '''<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
   <rte>
@@ -726,7 +726,9 @@ void main() {
   </rte>
 </gpx>''';
         final parsed = ParserRouter.parse(gpx, ActivityFileFormat.gpx);
-        expect(parsed.activity.gpxRoutes.single.metadata['link'], isNotNull);
+        expect(parsed.activity.gpxRoutes.single.links, [
+          const Link(href: 'https://example.com', text: 'More info'),
+        ]);
 
         final reencoded = ActivityEncoder.encode(
           parsed.activity,
@@ -736,10 +738,9 @@ void main() {
         final route = doc.findAllElements('rte').single;
 
         expect(route.findElements('cmt').single.innerText, equals('scenic'));
-        expect(
-          route.findElements('link').single.innerText,
-          equals('More info'),
-        );
+        final link = route.findElements('link').single;
+        expect(link.getAttribute('href'), 'https://example.com');
+        expect(link.findElements('text').single.innerText, 'More info');
       });
     });
   });

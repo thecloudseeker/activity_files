@@ -1370,6 +1370,16 @@ class RawEditor {
         gpxTrackName: activity.gpxTrackName,
         gpxTrackDescription: activity.gpxTrackDescription,
         gpxTrackType: activity.gpxTrackType,
+        links: activity.links,
+        author: activity.author,
+        copyright: activity.copyright,
+        keywords: activity.keywords,
+        bounds: activity.bounds,
+        creationTime: activity.creationTime,
+        trackComment: activity.trackComment,
+        trackSource: activity.trackSource,
+        trackNumber: activity.trackNumber,
+        trackLinks: activity.trackLinks,
       );
 
       if (normalize) {

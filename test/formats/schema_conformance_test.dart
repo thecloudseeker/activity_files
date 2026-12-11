@@ -448,6 +448,28 @@ String _export(
             ],
         },
         tcxNotes: 'note',
+        links: const [
+          Link(href: 'https://example.com/a', text: 'A', type: 'text/html'),
+          Link(href: 'https://example.com/b'),
+        ],
+        author: const Person(
+          name: 'Jane',
+          email: 'jane@example.com',
+          link: Link(href: 'https://jane.example.com'),
+        ),
+        copyright: const Copyright(holder: 'Jane', year: '2024'),
+        keywords: 'run',
+        bounds: const Bounds(
+          minLatitude: 46,
+          minLongitude: 13,
+          maxLatitude: 46.5,
+          maxLongitude: 13.5,
+        ),
+        creationTime: _t0,
+        trackComment: 'easy',
+        trackSource: 'watch',
+        trackNumber: 1,
+        trackLinks: const [Link(href: 'https://example.com/trk')],
         gpxTrackType: 'running',
         gpxTrackExtensions: [if (foreign) _trackTag],
         gpxWaypoints: [
@@ -456,13 +478,24 @@ String _export(
             longitude: 13.5,
             elevation: 600,
             time: _t0,
-            gpxAttributes: {'name': 'Hut', 'sym': 'Flag'},
+            gpxAttributes: {'name': 'Hut', 'src': 'map', 'sym': 'Flag'},
+            links: const [Link(href: 'https://example.com/hut')],
           ),
         ],
         gpxRoutes: [
           GpxRoute(
             name: 'r',
-            points: [GeoPoint(latitude: 46.6, longitude: 13.6, time: _t0)],
+            metadata: const {'cmt': 'c', 'number': '2', 'type': 'loop'},
+            links: const [Link(href: 'https://example.com/rte')],
+            extensions: [if (foreign) _trackTag],
+            points: [
+              GeoPoint(
+                latitude: 46.6,
+                longitude: 13.6,
+                time: _t0,
+                links: const [Link(href: 'https://example.com/rtept')],
+              ),
+            ],
           ),
         ],
       );

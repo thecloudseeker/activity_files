@@ -558,6 +558,7 @@ class ActivityFiles {
           exportActivity,
           to,
           additionalTrackCount: additionalTrackCount,
+          options: options,
         ),
       ];
       final encoded = ActivityEncoder.encode(

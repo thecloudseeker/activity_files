@@ -357,8 +357,12 @@ final fitActivity = (await ActivityFiles.import(
 // TCX version: default is v2, set tcxVersion to TcxVersion.v1 for legacy TCX parsers.
 ```
 
-GPX specifics: both 1.0 and 1.1 payloads are parsed and encoded, including root
-name/description/time fields and metadata/track extensions. Multiple tracks are
+GPX specifics: both 1.0 and 1.1 payloads are parsed and encoded, including
+what a file says about itself (`links`, `author`, `copyright`, `keywords`,
+`bounds`, `creationTime`), a track's `trackComment`, `trackSource`,
+`trackNumber` and `trackLinks`, the links of every point and route, and
+metadata/track extensions. GPX 1.0 holds one link per element and no
+copyright; an export to it reports what it leaves out. Multiple tracks are
 preserved via `RawActivity.additionalTracks`; segment boundaries, waypoints and
 routes are kept in `gpxTrackSegments`, `gpxWaypoints` and `gpxRoutes`.
 
