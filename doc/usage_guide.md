@@ -42,7 +42,7 @@ Add the package to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  activity_files: ^0.9.1
+  activity_files: ^0.9.2
 ```
 
 Then install dependencies:
@@ -357,25 +357,39 @@ final fitActivity = (await ActivityFiles.import(
 // TCX version: default is v2, set tcxVersion to TcxVersion.v1 for legacy TCX parsers.
 ```
 
-GPX specifics: both 1.0 and 1.1 payloads are parsed and encoded, including root
-name/description/time fields and metadata/track extensions. Multiple tracks are
+GPX specifics: both 1.0 and 1.1 payloads are parsed and encoded, including
+what a file says about itself (`links`, `author`, `copyright`, `keywords`,
+`bounds`, `creationTime`), a track's `trackComment`, `trackSource`,
+`trackNumber` and `trackLinks`, the links of every point and route, and
+metadata/track extensions. GPX 1.0 holds one link per element and no
+copyright; an export to it reports what it leaves out. Multiple tracks are
 preserved via `RawActivity.additionalTracks`; segment boundaries, waypoints and
 routes are kept in `gpxTrackSegments`, `gpxWaypoints` and `gpxRoutes`.
 
-GPX supports the full Garmin TrackPointExtension v2 schema, covering these
-channel types:
-- `Channel.heartRate` - Heart rate (BPM)
-- `Channel.cadence` - Cadence (RPM)
-- `Channel.power` - Power (watts)
+What the library adds itself (device details, a creator label, a GPX 1.0
+track type, TCX defaulted lap fields) uses its own namespace, whose schema is
+published at <https://schemas.eikedreier.com/activity_files/v1.xsd> and named
+in every GPX and TCX file. Foreign extensions from a source file are kept as
+they are; a strict GPX 1.0 validator accepts them only when their vendor
+publishes a schema.
+
+GPX writes these channels into Garmin's TrackPointExtension v2:
 - `Channel.temperature` - Air temperature (Celsius)
 - `Channel.waterTemperature` - Water temperature (Celsius)
 - `Channel.depth` - Depth (meters)
+- `Channel.heartRate` - Heart rate (BPM)
+- `Channel.cadence` - Cadence (RPM)
 - `Channel.speed` - Speed (m/s)
 - `Channel.course` - Course/heading (degrees true, 0-360)
 - `Channel.bearing` - Bearing (degrees true, 0-360)
 
-All v2 fields are automatically parsed from GPX files and encoded when present
-in the activity's channel data. Use `ChannelSnapshot` convenience accessors
+`Channel.power` goes into Garmin's PowerExtension (`PowerInWatts`). Every
+other channel, and a value outside the range of its Garmin field, goes into
+the library's namespace, so the file still validates. A heart rate below
+1 bpm is no reading; it is left out and reported.
+
+All of these are parsed from GPX files and encoded when present in the
+activity's channel data. Use `ChannelSnapshot` convenience accessors
 (e.g., `snapshot.waterTemperature`, `snapshot.depth`) to read these values.
 
 GeoJSON output is a single `LineString` by default; set

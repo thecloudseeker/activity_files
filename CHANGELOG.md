@@ -1,4 +1,26 @@
 # Changelog
+## 0.9.2
+### Changed
+- GPX and TCX name the library's schema, `https://schemas.eikedreier.com/activity_files/v1.xsd`, in `xsi:schemaLocation`.
+- GPX writes power as Garmin's `gpxpx:PowerInWatts` instead of `gpxtpx:power`.
+- GPX writes distance, custom channels and values a TrackPointExtension field cannot hold under the library's namespace (`<channels>`), with the channel id unchanged.
+- GPX leaves out heart rates below 1 bpm (`lossy.heart_rate_zero_dropped`).
+- GPX writes the file's own `<time>` when it has one, and no `<time>` instead of the current time for a file without points.
+- Exports report links, routes and file metadata a format cannot hold (`lossy.links_dropped`, `lossy.routes_dropped`, `lossy.file_metadata_dropped`); GPX 1.0 holds one link per element, without a type, and no copyright.
+
+### Fixed
+- GPX output validates against Garmin's TrackPointExtension schema, fields in its order.
+- GPX 1.0 output with a device, a creator or a track type validates.
+- GPX files with power, distance or custom channels in `gpxtpx:`, as earlier versions wrote them, still read.
+- GPX keeps links (`<link>`, GPX 1.0 `<url>`/`<urlname>`) on the file, tracks, routes and points; a route's link was written as plain text and lost its address.
+- GPX keeps the file's author, copyright, keywords, bounds and time, a track's `cmt`, `src` and `number`, and a route's extensions.
+- GPX reads sensor values written without a namespace in a point's extensions (`<speed>`, `<heartrate>`, `<hAcc>`, as OsmAnd, Strava or Apple write them) or in cluetrust's GPXDATA (Movescount) and GPX 1.0's `<course>` and `<speed>` as channels.
+- GPX 1.0 leaves out an author email its pattern does not accept, and reports it.
+
+### Added
+- `Link`, `Person`, `Copyright` and `Bounds`.
+- `RawActivity.links`, `author`, `copyright`, `keywords`, `bounds`, `creationTime`, `trackComment`, `trackSource`, `trackNumber` and `trackLinks`; `GeoPoint.links`; `GpxRoute.links` and `extensions`.
+
 ## 0.9.1
 ### Changed
 - Requires Dart 3.8 or newer (Flutter 3.32), down from 3.10.1.

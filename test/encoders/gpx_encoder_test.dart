@@ -7,6 +7,7 @@ library;
 import 'package:activity_files/activity_files.dart';
 import 'package:activity_files/src/parse/activity_parser.dart'
     show ParserRouter;
+import 'package:activity_files/src/parse/gpx_parser.dart';
 import 'package:test/test.dart';
 import 'package:xml/xml.dart';
 
@@ -211,7 +212,8 @@ void main() {
         expect(gpxString, contains('<gpxtpx:cad>'));
       });
 
-      test('writes a channel outside the fixed whitelist as an extra tag', () {
+      test('writes a channel no Garmin extension defines in the library '
+          'namespace', () {
         final time = DateTime.utc(2024, 1, 1, 10, 0, 0);
         final activity = RawActivity(
           points: [GeoPoint(latitude: 40.0, longitude: -105.0, time: time)],
@@ -226,11 +228,22 @@ void main() {
           ActivityFileFormat.gpx,
         );
 
-        expect(gpxString, contains('<gpxtpx:grade>3.2</gpxtpx:grade>'));
-        expect(gpxString, contains('<gpxtpx:distance>100.0</gpxtpx:distance>'));
+        expect(gpxString, isNot(contains('gpxtpx:grade')));
+        expect(gpxString, isNot(contains('gpxtpx:distance')));
+        final channels = XmlDocument.parse(
+          gpxString,
+        ).descendantElements.singleWhere((e) => e.localName == 'channels');
+        expect(channels.namespaceUri, _libraryNamespace);
+        expect(
+          {
+            for (final c in channels.childElements)
+              c.getAttribute('id'): c.innerText,
+          },
+          {'distance': '100.0', 'grade': '3.2'},
+        );
       });
 
-      test('sanitizes a channel id that is not a valid XML element name', () {
+      test('keeps a channel id that is not an XML name as it is', () {
         final time = DateTime.utc(2024, 1, 1, 10, 0, 0);
         final activity = RawActivity(
           points: [GeoPoint(latitude: 40.0, longitude: -105.0, time: time)],
@@ -239,14 +252,164 @@ void main() {
           },
         );
 
+        final back = _roundTrip(activity);
+
+        expect(
+          back.channel(Channel.custom('left leg power')).single.value,
+          210,
+        );
+      });
+
+      test('writes power to Garmin PowerExtension', () {
+        final time = DateTime.utc(2024, 1, 1, 10, 0, 0);
+        final activity = RawActivity(
+          points: [GeoPoint(latitude: 40.0, longitude: -105.0, time: time)],
+          channels: {
+            Channel.power: [Sample(time: time, value: 250)],
+          },
+        );
+
         final gpxString = ActivityEncoder.encode(
           activity,
           ActivityFileFormat.gpx,
         );
 
-        expect(gpxString, contains('<gpxtpx:left_leg_power>210.0'));
-        // Must still be well-formed XML.
-        expect(() => XmlDocument.parse(gpxString), returnsNormally);
+        expect(gpxString, isNot(contains('gpxtpx:power')));
+        final power = XmlDocument.parse(
+          gpxString,
+        ).descendantElements.singleWhere((e) => e.localName == 'PowerInWatts');
+        expect(
+          power.namespaceUri,
+          'http://www.garmin.com/xmlschemas/PowerExtension/v1',
+        );
+        expect(power.innerText, '250');
+        expect(_roundTrip(activity).channel(Channel.power).single.value, 250);
+      });
+
+      test('writes TrackPointExtension fields in schema order', () {
+        final time = DateTime.utc(2024, 1, 1, 10, 0, 0);
+        Map<Channel, List<Sample>> one(Map<Channel, double> values) => {
+          for (final e in values.entries)
+            e.key: [Sample(time: time, value: e.value)],
+        };
+        final activity = RawActivity(
+          points: [GeoPoint(latitude: 40.0, longitude: -105.0, time: time)],
+          channels: one({
+            Channel.heartRate: 140,
+            Channel.cadence: 85,
+            Channel.temperature: 18.5,
+            Channel.speed: 3.1,
+            Channel.bearing: 12,
+            Channel.course: 10,
+            Channel.depth: 2,
+            Channel.waterTemperature: 12,
+          }),
+        );
+
+        final tpx =
+            XmlDocument.parse(
+              ActivityEncoder.encode(activity, ActivityFileFormat.gpx),
+            ).descendantElements.singleWhere(
+              (e) => e.localName == 'TrackPointExtension',
+            );
+
+        expect(
+          [for (final e in tpx.childElements) e.localName],
+          [
+            'atemp',
+            'wtemp',
+            'depth',
+            'hr',
+            'cad',
+            'speed',
+            'course',
+            'bearing',
+          ],
+        );
+      });
+
+      test('a value the Garmin type cannot hold goes to the library '
+          'namespace', () {
+        final time = DateTime.utc(2024, 1, 1, 10, 0, 0);
+        final activity = RawActivity(
+          points: [GeoPoint(latitude: 40.0, longitude: -105.0, time: time)],
+          channels: {
+            Channel.cadence: [Sample(time: time, value: 300)],
+            Channel.course: [Sample(time: time, value: 400)],
+          },
+        );
+
+        final gpxString = ActivityEncoder.encode(
+          activity,
+          ActivityFileFormat.gpx,
+        );
+
+        expect(gpxString, isNot(contains('gpxtpx:cad')));
+        expect(gpxString, isNot(contains('gpxtpx:course')));
+        final back = _roundTrip(activity);
+        expect(back.channel(Channel.cadence).single.value, 300);
+        expect(back.channel(Channel.course).single.value, 400);
+      });
+
+      test('a heart rate below 1 bpm is left out and reported', () {
+        final t0 = DateTime.utc(2024, 1, 1, 10, 0, 0);
+        final t1 = t0.add(const Duration(seconds: 1));
+        final activity = RawActivity(
+          points: [
+            GeoPoint(latitude: 40.0, longitude: -105.0, time: t0),
+            GeoPoint(latitude: 40.001, longitude: -105.0, time: t1),
+          ],
+          channels: {
+            Channel.heartRate: [
+              Sample(time: t0, value: 0),
+              Sample(time: t1, value: 120),
+            ],
+          },
+        );
+
+        final result = ActivityFiles.export(
+          activity: activity,
+          to: ActivityFileFormat.gpx,
+        );
+
+        expect(
+          XmlDocument.parse(result.encoded).descendantElements
+              .where((e) => e.localName == 'hr')
+              .map((e) => e.innerText),
+          ['120'],
+        );
+        expect(
+          result.diagnostics.map((d) => d.code),
+          contains('lossy.heart_rate_zero_dropped'),
+        );
+      });
+
+      test('a file written with every channel in TrackPointExtension still '
+          'reads', () {
+        const gpx = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="activity_files"
+  xmlns="http://www.topografix.com/GPX/1/1"
+  xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2">
+  <trk><trkseg>
+    <trkpt lat="40.0" lon="-105.0">
+      <time>2024-01-01T10:00:00Z</time>
+      <extensions><gpxtpx:TrackPointExtension>
+        <gpxtpx:hr>140</gpxtpx:hr>
+        <gpxtpx:power>250</gpxtpx:power>
+        <gpxtpx:distance>100.0</gpxtpx:distance>
+        <gpxtpx:grade>3.2</gpxtpx:grade>
+      </gpxtpx:TrackPointExtension></extensions>
+    </trkpt>
+  </trkseg></trk>
+</gpx>''';
+
+        final parsed = GpxParser().parse(gpx).activity;
+
+        expect(parsed.channel(Channel.heartRate).single.value, 140);
+        expect(parsed.channel(Channel.power).single.value, 250);
+        expect(parsed.channel(Channel.distance).single.value, 100);
+        expect(parsed.channel(Channel.custom('grade')).single.value, 3.2);
       });
     });
 
@@ -551,8 +714,8 @@ void main() {
     });
 
     group('Route metadata', () {
-      test('a non-standard <rte> child element (e.g. <link>) survives a '
-          'parse -> encode round trip', () {
+      test('a route link keeps its href and text through a parse -> encode '
+          'round trip', () {
         const gpx = '''<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
   <rte>
@@ -563,7 +726,9 @@ void main() {
   </rte>
 </gpx>''';
         final parsed = ParserRouter.parse(gpx, ActivityFileFormat.gpx);
-        expect(parsed.activity.gpxRoutes.single.metadata['link'], isNotNull);
+        expect(parsed.activity.gpxRoutes.single.links, [
+          const Link(href: 'https://example.com', text: 'More info'),
+        ]);
 
         final reencoded = ActivityEncoder.encode(
           parsed.activity,
@@ -573,10 +738,9 @@ void main() {
         final route = doc.findAllElements('rte').single;
 
         expect(route.findElements('cmt').single.innerText, equals('scenic'));
-        expect(
-          route.findElements('link').single.innerText,
-          equals('More info'),
-        );
+        final link = route.findElements('link').single;
+        expect(link.getAttribute('href'), 'https://example.com');
+        expect(link.findElements('text').single.innerText, 'More info');
       });
     });
   });
@@ -627,3 +791,9 @@ void main() {
     });
   });
 }
+
+const _libraryNamespace = 'https://schemas.eikedreier.com/activity_files/v1';
+
+RawActivity _roundTrip(RawActivity activity) => GpxParser()
+    .parse(ActivityEncoder.encode(activity, ActivityFileFormat.gpx))
+    .activity;

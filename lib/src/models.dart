@@ -270,6 +270,111 @@ class Channel {
   String toString() => 'Channel($id)';
 }
 
+/// A link to a web resource, with an optional label and MIME type.
+class Link {
+  const Link({required this.href, this.text, this.type});
+
+  /// The address.
+  final String href;
+
+  /// The text shown for the link.
+  final String? text;
+
+  /// The MIME type of the resource, such as `image/jpeg`.
+  final String? type;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Link &&
+      other.href == href &&
+      other.text == text &&
+      other.type == type;
+
+  @override
+  int get hashCode => Object.hash(href, text, type);
+
+  @override
+  String toString() => 'Link($href)';
+}
+
+/// A person or organization, such as the author of a file.
+class Person {
+  const Person({this.name, this.email, this.link});
+
+  final String? name;
+
+  /// An email address, such as `jane@example.com`.
+  final String? email;
+
+  final Link? link;
+
+  bool get isEmpty => name == null && email == null && link == null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Person &&
+      other.name == name &&
+      other.email == email &&
+      other.link == link;
+
+  @override
+  int get hashCode => Object.hash(name, email, link);
+}
+
+/// Who holds the copyright of a file, and under which license.
+class Copyright {
+  const Copyright({required this.holder, this.year, this.license});
+
+  /// The copyright holder.
+  final String holder;
+
+  /// The year, as the file states it (such as `2013`).
+  final String? year;
+
+  /// A link to the license.
+  final String? license;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Copyright &&
+      other.holder == holder &&
+      other.year == year &&
+      other.license == license;
+
+  @override
+  int get hashCode => Object.hash(holder, year, license);
+}
+
+/// The area a file states it covers, in degrees.
+class Bounds {
+  const Bounds({
+    required this.minLatitude,
+    required this.minLongitude,
+    required this.maxLatitude,
+    required this.maxLongitude,
+  });
+
+  final double minLatitude;
+  final double minLongitude;
+  final double maxLatitude;
+  final double maxLongitude;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Bounds &&
+      other.minLatitude == minLatitude &&
+      other.minLongitude == minLongitude &&
+      other.maxLatitude == maxLatitude &&
+      other.maxLongitude == maxLongitude;
+
+  @override
+  int get hashCode =>
+      Object.hash(minLatitude, minLongitude, maxLatitude, maxLongitude);
+}
+
+List<Link>? _linksOrNull(Iterable<Link>? links) =>
+    links == null || links.isEmpty ? null : List.unmodifiable(links);
+
 /// A single geographic sample with associated timestamp.
 class GeoPoint {
   GeoPoint({
@@ -279,7 +384,9 @@ class GeoPoint {
     required DateTime time,
     Iterable<GpxExtensionNode>? gpxExtensions,
     Map<String, String>? gpxAttributes,
+    Iterable<Link>? links,
   }) : time = time.toUtc(),
+       links = _linksOrNull(links),
        gpxExtensions = gpxExtensions == null
            ? null
            : List.unmodifiable(gpxExtensions),
@@ -304,6 +411,9 @@ class GeoPoint {
   /// a GPX round-trip. Null for points from other formats.
   final Map<String, String>? gpxAttributes;
 
+  /// Links attached to the point. Null when it has none.
+  final List<Link>? links;
+
   GeoPoint copyWith({
     double? latitude,
     double? longitude,
@@ -311,6 +421,7 @@ class GeoPoint {
     DateTime? time,
     Iterable<GpxExtensionNode>? gpxExtensions,
     Map<String, String>? gpxAttributes,
+    Iterable<Link>? links,
   }) => GeoPoint(
     latitude: latitude ?? this.latitude,
     longitude: longitude ?? this.longitude,
@@ -318,6 +429,7 @@ class GeoPoint {
     time: (time ?? this.time).toUtc(),
     gpxExtensions: gpxExtensions ?? this.gpxExtensions,
     gpxAttributes: gpxAttributes ?? this.gpxAttributes,
+    links: links ?? this.links,
   );
 
   GeoPoint copyWithoutElevation() => GeoPoint(
@@ -326,6 +438,7 @@ class GeoPoint {
     time: time,
     gpxExtensions: gpxExtensions,
     gpxAttributes: gpxAttributes,
+    links: links,
   );
 }
 
@@ -336,7 +449,11 @@ class GpxRoute {
     this.name,
     Iterable<GeoPoint>? points,
     Map<String, String>? metadata,
+    Iterable<Link>? links,
+    Iterable<GpxExtensionNode>? extensions,
   }) : points = List.unmodifiable(points ?? const <GeoPoint>[]),
+       links = List.unmodifiable(links ?? const <Link>[]),
+       extensions = List.unmodifiable(extensions ?? const <GpxExtensionNode>[]),
        metadata = metadata == null || metadata.isEmpty
            ? const {}
            : Map.unmodifiable(metadata);
@@ -351,14 +468,24 @@ class GpxRoute {
   /// by local element name.
   final Map<String, String> metadata;
 
+  /// Links attached to the route.
+  final List<Link> links;
+
+  /// The route's extension elements.
+  final List<GpxExtensionNode> extensions;
+
   GpxRoute copyWith({
     String? name,
     Iterable<GeoPoint>? points,
     Map<String, String>? metadata,
+    Iterable<Link>? links,
+    Iterable<GpxExtensionNode>? extensions,
   }) => GpxRoute(
     name: name ?? this.name,
     points: points ?? this.points,
     metadata: metadata ?? this.metadata,
+    links: links ?? this.links,
+    extensions: extensions ?? this.extensions,
   );
 }
 
@@ -1064,6 +1191,16 @@ class RawActivity {
     String? tcxNotes,
     String? tcxAuthor,
     Map<String, Object?>? metadata,
+    Iterable<Link>? links,
+    Person? author,
+    Copyright? copyright,
+    String? keywords,
+    Bounds? bounds,
+    DateTime? creationTime,
+    String? trackComment,
+    String? trackSource,
+    int? trackNumber,
+    Iterable<Link>? trackLinks,
   }) => RawActivity._canonical(
     points: points,
     channels: channels,
@@ -1091,6 +1228,16 @@ class RawActivity {
     tcxNotes: tcxNotes,
     tcxAuthor: tcxAuthor,
     metadata: metadata,
+    links: links,
+    author: author,
+    copyright: copyright,
+    keywords: keywords,
+    bounds: bounds,
+    creationTime: creationTime,
+    trackComment: trackComment,
+    trackSource: trackSource,
+    trackNumber: trackNumber,
+    trackLinks: trackLinks,
     assumeCanonical: false,
   );
 
@@ -1121,6 +1268,16 @@ class RawActivity {
     this.tcxNotes,
     this.tcxAuthor,
     Map<String, Object?>? metadata,
+    Iterable<Link>? links,
+    Person? author,
+    this.copyright,
+    this.keywords,
+    this.bounds,
+    DateTime? creationTime,
+    this.trackComment,
+    this.trackSource,
+    this.trackNumber,
+    Iterable<Link>? trackLinks,
     required bool assumeCanonical,
   }) : assert(!assumeCanonical || points == null || points is List<GeoPoint>),
        assert(
@@ -1185,7 +1342,11 @@ class RawActivity {
        ),
        metadata = metadata == null || metadata.isEmpty
            ? const {}
-           : Map.unmodifiable(metadata);
+           : Map.unmodifiable(metadata),
+       links = List<Link>.unmodifiable(links ?? const <Link>[]),
+       author = author == null || author.isEmpty ? null : author,
+       creationTime = creationTime?.toUtc(),
+       trackLinks = List<Link>.unmodifiable(trackLinks ?? const <Link>[]);
 
   /// Sequence of geographic points.
   final List<GeoPoint> points;
@@ -1293,6 +1454,38 @@ class RawActivity {
   /// Empty for sources without free-form activity metadata.
   final Map<String, Object?> metadata;
 
+  /// Links the file gives for itself (GPX `<metadata><link>`, GPX 1.0
+  /// `<url>`).
+  final List<Link> links;
+
+  /// Who made the file.
+  final Person? author;
+
+  /// The file's copyright holder and license.
+  final Copyright? copyright;
+
+  /// Keywords the file gives for itself.
+  final String? keywords;
+
+  /// The area the file states it covers, as written in it. Not derived
+  /// from [points].
+  final Bounds? bounds;
+
+  /// When the file was created, as the file states it.
+  final DateTime? creationTime;
+
+  /// A comment on the track.
+  final String? trackComment;
+
+  /// Where the track's data came from, such as a device or a map.
+  final String? trackSource;
+
+  /// The track's number.
+  final int? trackNumber;
+
+  /// Links attached to the track.
+  final List<Link> trackLinks;
+
   double? _approximateDistanceCache;
 
   /// Returns the samples for a given [channel], if present.
@@ -1327,6 +1520,16 @@ class RawActivity {
     String? tcxNotes,
     String? tcxAuthor,
     Map<String, Object?>? metadata,
+    Iterable<Link>? links,
+    Person? author,
+    Copyright? copyright,
+    String? keywords,
+    Bounds? bounds,
+    DateTime? creationTime,
+    String? trackComment,
+    String? trackSource,
+    int? trackNumber,
+    Iterable<Link>? trackLinks,
   }) {
     final resolvedPoints = points ?? this.points;
     final resolvedChannels = channels ?? this.channels;
@@ -1371,6 +1574,16 @@ class RawActivity {
       tcxNotes: tcxNotes ?? this.tcxNotes,
       tcxAuthor: tcxAuthor ?? this.tcxAuthor,
       metadata: metadata ?? this.metadata,
+      links: links ?? this.links,
+      author: author ?? this.author,
+      copyright: copyright ?? this.copyright,
+      keywords: keywords ?? this.keywords,
+      bounds: bounds ?? this.bounds,
+      creationTime: creationTime ?? this.creationTime,
+      trackComment: trackComment ?? this.trackComment,
+      trackSource: trackSource ?? this.trackSource,
+      trackNumber: trackNumber ?? this.trackNumber,
+      trackLinks: trackLinks ?? this.trackLinks,
       assumeCanonical: canAssumeCanonical,
     );
     if (canAssumeCanonical &&
@@ -1414,6 +1627,12 @@ class RawActivity {
     var mergedDevice = device;
     var mergedTcxNotes = tcxNotes;
     var mergedTcxAuthor = tcxAuthor;
+    var mergedAuthor = author;
+    var mergedCopyright = copyright;
+    var mergedKeywords = keywords;
+    var mergedBounds = bounds;
+    var mergedFileCreatedAt = creationTime;
+    final mergedLinks = <Link>[...links];
     final mergedGpxWaypoints = <GeoPoint>[...gpxWaypoints];
     final mergedGpxRoutes = <GpxRoute>[...gpxRoutes];
     final mergedAdditionalSessions = <ActivitySummary>[...additionalSessions];
@@ -1441,6 +1660,14 @@ class RawActivity {
       mergedDevice ??= flat.device;
       mergedTcxNotes ??= flat.tcxNotes;
       mergedTcxAuthor ??= flat.tcxAuthor;
+      mergedAuthor ??= flat.author;
+      mergedCopyright ??= flat.copyright;
+      mergedKeywords ??= flat.keywords;
+      mergedBounds ??= flat.bounds;
+      mergedFileCreatedAt ??= flat.creationTime;
+      for (final link in flat.links) {
+        if (!mergedLinks.contains(link)) mergedLinks.add(link);
+      }
       mergedGpxWaypoints.addAll(flat.gpxWaypoints);
       mergedGpxRoutes.addAll(flat.gpxRoutes);
       mergedAdditionalSessions.addAll(flat.additionalSessions);
@@ -1470,6 +1697,12 @@ class RawActivity {
       device: mergedDevice,
       tcxNotes: mergedTcxNotes,
       tcxAuthor: mergedTcxAuthor,
+      author: mergedAuthor,
+      copyright: mergedCopyright,
+      keywords: mergedKeywords,
+      bounds: mergedBounds,
+      creationTime: mergedFileCreatedAt,
+      links: mergedLinks,
       gpxWaypoints: mergedGpxWaypoints,
       gpxRoutes: mergedGpxRoutes,
       additionalSessions: mergedAdditionalSessions,

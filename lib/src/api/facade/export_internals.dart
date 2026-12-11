@@ -92,6 +92,7 @@ ActivityExportResult _exportFromActivity({
       working,
       to,
       additionalTrackCount: additionalTrackCount,
+      options: options,
     ),
     if (validationResult != null)
       ..._diagnosticsFromValidation(validationResult),
@@ -206,6 +207,7 @@ List<ParseDiagnostic> _lossyDiagnostics(
   RawActivity activity,
   ActivityFileFormat to, {
   required int additionalTrackCount,
+  required EncoderOptions options,
 }) {
   final diagnostics = <ParseDiagnostic>[];
   final format = to.name;
@@ -302,6 +304,84 @@ List<ParseDiagnostic> _lossyDiagnostics(
       fix: 'Export to GPX to preserve waypoints.',
     );
   }
+  if (to != ActivityFileFormat.gpx && activity.gpxRoutes.isNotEmpty) {
+    add(
+      'routes_dropped',
+      '${activity.gpxRoutes.length} route(s) cannot be represented in '
+          '$format and are dropped.',
+      fix: 'Export to GPX to preserve routes.',
+    );
+  }
+  // Links and what a file says about itself and its tracks: GPX holds all
+  // of it, GPX 1.0 one link per element without a type, no author link and
+  // no copyright; the other formats none of it.
+  final gpx10 =
+      to == ActivityFileFormat.gpx && options.gpxVersion == GpxVersion.v1_0;
+  final tracks = [activity, ...activity.additionalTracks];
+  final linkLists = [
+    activity.links,
+    for (final track in tracks) ...[
+      track.trackLinks,
+      for (final point in track.points) ?point.links,
+    ],
+    for (final waypoint in activity.gpxWaypoints) ?waypoint.links,
+    for (final route in activity.gpxRoutes) ...[
+      route.links,
+      for (final point in route.points) ?point.links,
+    ],
+  ];
+  final authorLink = activity.author?.link;
+  final droppedLinks = to != ActivityFileFormat.gpx
+      ? linkLists.fold<int>(0, (n, links) => n + links.length) +
+            (authorLink == null ? 0 : 1)
+      : gpx10
+      ? linkLists.fold<int>(
+              0,
+              (n, links) =>
+                  n +
+                  (links.isEmpty ? 0 : links.length - 1) +
+                  (links.isNotEmpty && links.first.type != null ? 1 : 0),
+            ) +
+            (authorLink == null ? 0 : 1)
+      : 0;
+  if (droppedLinks > 0) {
+    add(
+      'links_dropped',
+      gpx10
+          ? 'GPX 1.0 holds one link per element, without a type and not on '
+                'the author: $droppedLinks link(s) or link type(s) are '
+                'dropped.'
+          : '$droppedLinks link(s) cannot be represented in $format and are '
+                'dropped.',
+      fix: 'Export to GPX 1.1 to preserve links.',
+    );
+  }
+  if (to != ActivityFileFormat.gpx || gpx10) {
+    final dropped = [
+      if (to != ActivityFileFormat.gpx) ...[
+        if (activity.author != null) 'author',
+        if (activity.keywords != null) 'keywords',
+        if (activity.bounds != null) 'bounds',
+        if (activity.creationTime != null) 'file creation time',
+        if (tracks.any((t) => t.trackComment != null)) 'track comment',
+        if (tracks.any((t) => t.trackSource != null)) 'track source',
+        if (tracks.any((t) => t.trackNumber != null)) 'track number',
+      ],
+      if (activity.copyright != null) 'copyright',
+      if (gpx10 &&
+          activity.author?.email != null &&
+          !gpx10HoldsEmail(activity.author!.email!.trim()))
+        'author email',
+    ];
+    if (dropped.isNotEmpty) {
+      add(
+        'file_metadata_dropped',
+        '${gpx10 ? 'GPX 1.0' : format} cannot hold the file\'s '
+            '${dropped.join(', ')}; dropped.',
+        fix: 'Export to GPX 1.1 to preserve them.',
+      );
+    }
+  }
   // TCX's TPX extension only carries these five channels; there's no
   // fallback slot for arbitrary custom channels (unlike GPX's
   // TrackPointExtension, which round-trips unknown tags), so anything
@@ -351,23 +431,32 @@ List<ParseDiagnostic> _lossyDiagnostics(
         fix: 'Export to FIT, GPX, GeoJSON, or CSV to keep the sport.',
       );
     }
-    // The TCX schema's heart rate starts at 1 bpm.
+  }
+  // The TCX and the Garmin TrackPointExtension schemas start heart rate at
+  // 1 bpm; GPX writes every other value somewhere it validates.
+  if (to == ActivityFileFormat.tcx || to == ActivityFileFormat.gpx) {
+    final heartRates = [
+      ...activity.channel(Channel.heartRate),
+      if (to == ActivityFileFormat.gpx)
+        for (final track in activity.additionalTracks)
+          ...track.channel(Channel.heartRate),
+    ];
     final zeroHeartRates =
-        activity
-            .channel(Channel.heartRate)
-            .where((s) => s.value.round() < 1)
-            .length +
-        [
-          for (final lap in activity.laps) ...[
-            lap.avgHeartRate,
-            lap.maxHeartRate,
-          ],
-        ].where((v) => v != null && v.round() < 1).length;
+        heartRates.where((s) => s.value.round() < 1).length +
+        (to == ActivityFileFormat.tcx
+            ? [
+                for (final lap in activity.laps) ...[
+                  lap.avgHeartRate,
+                  lap.maxHeartRate,
+                ],
+              ].where((v) => v != null && v.round() < 1).length
+            : 0);
     if (zeroHeartRates > 0) {
       add(
         'heart_rate_zero_dropped',
         '$zeroHeartRates heart rate value(s) below 1 bpm cannot be '
-            'represented in TCX and are dropped.',
+            'represented in ${to == ActivityFileFormat.tcx ? 'TCX' : 'GPX'} '
+            'and are dropped.',
       );
     }
   }

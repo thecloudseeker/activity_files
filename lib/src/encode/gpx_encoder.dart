@@ -2,7 +2,6 @@
 import 'package:xml/xml.dart';
 
 import '../channel_mapper.dart';
-import '../identifier_sanitizer.dart';
 import '../library_namespace.dart';
 import '../models.dart';
 import '../stable_sort.dart';
@@ -28,6 +27,11 @@ class GpxEncoder implements ActivityFormatEncoder {
       for (final track in tracks) ...track.gpxTrackExtensions,
       for (final track in tracks)
         for (final point in track.points) ...?point.gpxExtensions,
+      for (final waypoint in activity.gpxWaypoints) ...?waypoint.gpxExtensions,
+      for (final route in activity.gpxRoutes) ...[
+        ...route.extensions,
+        for (final point in route.points) ...?point.gpxExtensions,
+      ],
     ]) {
       forEachExtensionNode(
         extension,
@@ -43,24 +47,28 @@ class GpxEncoder implements ActivityFormatEncoder {
         '$gpxNamespace '
         '$gpxNamespace/gpx.xsd '
         'http://www.garmin.com/xmlschemas/TrackPointExtension/v2 '
-        'http://www8.garmin.com/xmlschemas/TrackPointExtensionv2.xsd';
+        'http://www8.garmin.com/xmlschemas/TrackPointExtensionv2.xsd '
+        '$_powerNamespace '
+        'http://www.garmin.com/xmlschemas/PowerExtensionv1.xsd '
+        '$librarySchemaLocationPair';
     final rootAttributes = <String, String>{
       'creator': activity.creator ?? 'activity_files',
       'version': emitGpx10 ? '1.0' : '1.1',
       'xmlns': gpxNamespace,
       'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance',
       'xmlns:gpxtpx': 'http://www.garmin.com/xmlschemas/TrackPointExtension/v2',
+      'xmlns:gpxpx': _powerNamespace,
       'xsi:schemaLocation': gpxSchemaLocation,
     };
     namespaceRegistry.forEach(
       (prefix, uri) => rootAttributes.putIfAbsent('xmlns:$prefix', () => uri),
     );
-    final extraChannels = _extraTpxChannels(tracks);
-    final extraTagNames = _extraTpxTagNames(extraChannels);
+    final libraryChannels = _libraryChannels(tracks);
     final deltas = <Channel, Duration>{
       for (final field in _tpxFields)
         field.channel: options.maxDeltaFor(field.channel),
-      for (final channel in extraChannels)
+      Channel.power: options.maxDeltaFor(Channel.power),
+      for (final channel in libraryChannels)
         channel: options.maxDeltaFor(channel),
     };
     final searchDelta = deltas.values.fold<Duration>(
@@ -77,12 +85,20 @@ class GpxEncoder implements ActivityFormatEncoder {
             _normalizeText(activity.gpxMetadataName) != null ||
             _normalizeText(activity.gpxMetadataDescription) != null ||
             (activity.device?.isNotEmpty ?? false) ||
-            metadataExtensions.isNotEmpty;
+            metadataExtensions.isNotEmpty ||
+            activity.links.isNotEmpty ||
+            activity.author != null ||
+            activity.copyright != null ||
+            activity.keywords != null ||
+            activity.bounds != null ||
+            activity.creationTime != null;
         if (includeMetadata) {
           // Channel mapping validated at parse time by channel_mapper.dart
-          final start = points.isNotEmpty
-              ? points.first.time.toUtc()
-              : DateTime.now().toUtc();
+          // The file's own time; without one, the first point's, as a reader
+          // takes it for the start.
+          final fileTime =
+              activity.creationTime ??
+              (points.isNotEmpty ? points.first.time.toUtc() : null);
           final metadataName = _normalizeText(activity.gpxMetadataName);
           final metadataDescription = _normalizeText(
             activity.gpxMetadataDescription ??
@@ -115,19 +131,66 @@ class GpxEncoder implements ActivityFormatEncoder {
             );
           }
 
+          void writeTimeKeywordsBounds() {
+            if (fileTime != null) {
+              builder.element('time', nest: fileTime.toIso8601String());
+            }
+            final keywords = _normalizeText(activity.keywords);
+            if (keywords != null) builder.element('keywords', nest: keywords);
+            final bounds = activity.bounds;
+            if (bounds != null) {
+              builder.element(
+                'bounds',
+                attributes: {
+                  'minlat': _coordinate(bounds.minLatitude),
+                  'minlon': _coordinate(bounds.minLongitude),
+                  'maxlat': _coordinate(bounds.maxLatitude),
+                  'maxlon': _coordinate(bounds.maxLongitude),
+                },
+              );
+            }
+          }
+
+          final author = activity.author;
           if (emitGpx10) {
-            // GPX 1.0 places metadata fields directly under the root element;
-            // its extension content comes after the tracks.
+            // GPX 1.0 places metadata fields directly under the root element,
+            // in this order; its extension content comes after the tracks.
             writeNameAndDescription();
-            builder.element('time', nest: start.toIso8601String());
+            final authorName = _normalizeText(author?.name);
+            if (authorName != null) {
+              builder.element('author', nest: authorName);
+            }
+            final email = _normalizeText(author?.email);
+            if (email != null && gpx10HoldsEmail(email)) {
+              builder.element('email', nest: email);
+            }
+            _writeLinks(builder, activity.links, options);
+            writeTimeKeywordsBounds();
           } else {
             builder.element(
               'metadata',
               nest: () {
-                // The GPX 1.1 schema fixes this order: name, desc, time,
-                // extensions.
+                // The GPX 1.1 schema fixes this order: name, desc, author,
+                // copyright, link, time, keywords, bounds, extensions.
                 writeNameAndDescription();
-                builder.element('time', nest: start.toIso8601String());
+                if (author != null) _writeAuthor(builder, author);
+                final copyright = activity.copyright;
+                if (copyright != null) {
+                  builder.element(
+                    'copyright',
+                    attributes: {'author': copyright.holder},
+                    nest: () {
+                      final year = _normalizeText(copyright.year);
+                      if (year != null) builder.element('year', nest: year);
+                      final license = _normalizeText(copyright.license);
+                      if (license != null) {
+                        builder.element('license', nest: license);
+                      }
+                    },
+                  );
+                }
+                _writeLinks(builder, activity.links, options);
+                writeTimeKeywordsBounds();
                 writeExtensionsBlock();
               },
             );
@@ -162,9 +225,13 @@ class GpxEncoder implements ActivityFormatEncoder {
             trackType:
                 _normalizeText(track.gpxTrackType) ?? _sportLabel(track.sport),
             trackExtensions: track.gpxTrackExtensions,
+            trackComment: _normalizeText(track.trackComment),
+            trackSource: _normalizeText(track.trackSource),
+            trackNumber: track.trackNumber,
+            trackLinks: track.trackLinks,
             options: options,
             deltas: deltas,
-            extraTagNames: extraTagNames,
+            libraryChannels: libraryChannels,
           );
         }
         // GPX 1.0 has no <extensions>: foreign elements follow the tracks.
@@ -189,17 +256,29 @@ class GpxEncoder implements ActivityFormatEncoder {
     required String? trackDescription,
     required String trackType,
     required List<GpxExtensionNode> trackExtensions,
+    required String? trackComment,
+    required String? trackSource,
+    required int? trackNumber,
+    required List<Link> trackLinks,
     required List<int> segmentStarts,
     required EncoderOptions options,
     required Map<Channel, Duration> deltas,
-    required Map<Channel, String> extraTagNames,
+    required List<Channel> libraryChannels,
   }) {
     builder.element(
       'trk',
       nest: () {
+        // Both versions: name, cmt, desc, src, link (1.0: url, urlname),
+        // number, then type and extensions.
         builder.element('name', nest: trackName);
+        if (trackComment != null) builder.element('cmt', nest: trackComment);
         if (trackDescription != null) {
           builder.element('desc', nest: trackDescription);
+        }
+        if (trackSource != null) builder.element('src', nest: trackSource);
+        _writeLinks(builder, trackLinks, options);
+        if (trackNumber != null) {
+          builder.element('number', nest: '$trackNumber');
         }
         if (_isGpx10(options)) {
           // GPX 1.0 has no <trk><type>; the library's own element keeps it,
@@ -243,30 +322,43 @@ class GpxEncoder implements ActivityFormatEncoder {
             nest: () {
               for (final point in segmentPoints) {
                 final snapshot = channelCursor.snapshot(point.time);
-                final tpxValues = [
-                  for (final field in _tpxFields)
-                    if (_valueWithin(
-                          snapshot.valueFor(field.channel),
-                          snapshot.deltaFor(field.channel),
-                          deltas[field.channel]!,
-                        )
-                        case final double value)
-                      (tag: field.tag, text: field.format(value, options)),
-                  // Channels beyond the fixed whitelist above, written as
-                  // extra gpxtpx: tags so custom sensor data round-trips
-                  // instead of only the 9 known TPX fields.
-                  for (final entry in extraTagNames.entries)
-                    if (_valueWithin(
-                          snapshot.valueFor(entry.key),
-                          snapshot.deltaFor(entry.key),
-                          deltas[entry.key]!,
-                        )
-                        case final double value)
-                      (
-                        tag: entry.value,
-                        text: _formatGenericChannelValue(value, options),
-                      ),
-                ];
+                double? within(Channel channel) => _valueWithin(
+                  snapshot.valueFor(channel),
+                  snapshot.deltaFor(channel),
+                  deltas[channel]!,
+                );
+                // Each value goes where a schema defines it: Garmin's
+                // TrackPointExtension and PowerExtension when their type
+                // holds it, the library namespace otherwise. A heart rate
+                // below 1 bpm is no reading and is left out.
+                final tpxValues = <({String tag, String text})>[];
+                final channelValues = <(Channel, double)>[];
+                for (final field in _tpxFields) {
+                  final value = within(field.channel);
+                  if (value == null) continue;
+                  if (field.holds(value)) {
+                    tpxValues.add((
+                      tag: field.tag,
+                      text: field.format(value, options),
+                    ));
+                  } else if (field.channel != Channel.heartRate ||
+                      value.round() >= 1) {
+                    channelValues.add((field.channel, value));
+                  }
+                }
+                String? powerText;
+                if (within(Channel.power) case final double power) {
+                  if (_holdsPower(power)) {
+                    powerText = power.round().toString();
+                  } else {
+                    channelValues.add((Channel.power, power));
+                  }
+                }
+                for (final channel in libraryChannels) {
+                  if (within(channel) case final double value) {
+                    channelValues.add((channel, value));
+                  }
+                }
                 builder.element(
                   'trkpt',
                   attributes: {
@@ -284,11 +376,19 @@ class GpxEncoder implements ActivityFormatEncoder {
                       'time',
                       nest: point.time.toUtc().toIso8601String(),
                     );
-                    _writeGpxAttributes(builder, point.gpxAttributes);
+                    _writeGpxAttributes(
+                      builder,
+                      point.gpxAttributes,
+                      point.links,
+                      options,
+                    );
                     final pointExtensions = point.gpxExtensions;
                     final hasPointExtensions =
                         pointExtensions != null && pointExtensions.isNotEmpty;
-                    if (tpxValues.isNotEmpty || hasPointExtensions) {
+                    if (tpxValues.isNotEmpty ||
+                        powerText != null ||
+                        channelValues.isNotEmpty ||
+                        hasPointExtensions) {
                       _writeExtensions(builder, options, () {
                         if (tpxValues.isNotEmpty) {
                           builder.element(
@@ -299,6 +399,15 @@ class GpxEncoder implements ActivityFormatEncoder {
                               }
                             },
                           );
+                        }
+                        if (powerText != null) {
+                          builder.element(
+                            'gpxpx:PowerInWatts',
+                            nest: powerText,
+                          );
+                        }
+                        if (channelValues.isNotEmpty) {
+                          _writeLibraryChannels(builder, channelValues);
                         }
                         // Preserved point-level extension elements from the
                         // source file (lossless round-trip).
@@ -344,7 +453,7 @@ class GpxEncoder implements ActivityFormatEncoder {
         if (point.time.millisecondsSinceEpoch != 0) {
           builder.element('time', nest: point.time.toUtc().toIso8601String());
         }
-        _writeGpxAttributes(builder, point.gpxAttributes);
+        _writeGpxAttributes(builder, point.gpxAttributes, point.links, options);
         final extensions = point.gpxExtensions;
         if (extensions != null && extensions.isNotEmpty) {
           _writeExtensions(builder, options, () {
@@ -358,23 +467,46 @@ class GpxEncoder implements ActivityFormatEncoder {
   }
 
   void _writeRoute(XmlBuilder builder, GpxRoute route, EncoderOptions options) {
+    final gpx10 = _isGpx10(options);
     builder.element(
       'rte',
       nest: () {
+        // name, cmt, desc, src, link (1.0: url, urlname), number, type,
+        // extensions, rtept; GPX 1.0 has no type and keeps the library's.
         final name = _normalizeText(route.name);
         if (name != null) {
           builder.element('name', nest: name);
         }
-        for (final key in _routeElementOrder) {
+        void text(String key) {
           final value = route.metadata[key];
           if (value != null) builder.element(key, nest: value);
         }
-        // route.metadata is a generic bag of every non-standard <rte>-level
-        // child element the parser saw (e.g. <link>); re-emit anything not
-        // already covered above instead of silently dropping it.
+
+        text('cmt');
+        text('desc');
+        text('src');
+        _writeLinks(builder, route.links, options);
+        text('number');
+        final type = route.metadata['type'];
+        if (type != null) {
+          builder.element(
+            'type',
+            attributes: gpx10 ? const {'xmlns': libraryNamespace} : const {},
+            nest: type,
+          );
+        }
+        // route.metadata holds every other <rte>-level child element the
+        // parser saw; re-emit it instead of silently dropping it.
         for (final entry in route.metadata.entries) {
           if (_routeElementOrder.contains(entry.key)) continue;
           builder.element(entry.key, nest: entry.value);
+        }
+        if (route.extensions.isNotEmpty) {
+          _writeExtensions(builder, options, () {
+            for (final extension in route.extensions) {
+              writeExtensionNode(builder, extension);
+            }
+          });
         }
         for (final point in route.points) {
           _writeWaypointElement(builder, 'rtept', point, options);
@@ -423,14 +555,77 @@ const List<String> _routeElementOrder = [
   'type',
 ];
 
-/// Writes preserved standard GPX point child elements in schema order.
-void _writeGpxAttributes(XmlBuilder builder, Map<String, String>? attributes) {
-  if (attributes == null || attributes.isEmpty) return;
+/// Writes preserved standard GPX point child elements and the point's
+/// links in schema order: links (1.0: url, urlname) follow `src`.
+void _writeGpxAttributes(
+  XmlBuilder builder,
+  Map<String, String>? attributes,
+  List<Link>? links,
+  EncoderOptions options,
+) {
   for (final name in _gpxPointElementOrder) {
-    final value = attributes[name];
+    final value = attributes?[name];
     if (value != null) builder.element(name, nest: value);
+    if (name == 'src' && links != null) _writeLinks(builder, links, options);
   }
 }
+
+/// Writes [links]: every one as `<link>` in GPX 1.1, the first as `<url>`
+/// and `<urlname>` in GPX 1.0, which holds one per element.
+void _writeLinks(XmlBuilder builder, List<Link> links, EncoderOptions options) {
+  if (links.isEmpty) return;
+  if (_isGpx10(options)) {
+    final link = links.first;
+    builder.element('url', nest: link.href);
+    final text = _normalizeText(link.text);
+    if (text != null) builder.element('urlname', nest: text);
+    return;
+  }
+  for (final link in links) {
+    _writeLink(builder, link);
+  }
+}
+
+void _writeLink(XmlBuilder builder, Link link) {
+  builder.element(
+    'link',
+    attributes: {'href': link.href},
+    nest: () {
+      final text = _normalizeText(link.text);
+      if (text != null) builder.element('text', nest: text);
+      final type = _normalizeText(link.type);
+      if (type != null) builder.element('type', nest: type);
+    },
+  );
+}
+
+/// A GPX 1.1 `<author>`. An email without an `@` has no place in its
+/// `id`/`domain` form and is left out.
+void _writeAuthor(XmlBuilder builder, Person author) {
+  final name = _normalizeText(author.name);
+  final email = _normalizeText(author.email);
+  final at = email?.lastIndexOf('@') ?? -1;
+  final link = author.link;
+  builder.element(
+    'author',
+    nest: () {
+      if (name != null) builder.element('name', nest: name);
+      if (email != null && at > 0 && at < email.length - 1) {
+        builder.element(
+          'email',
+          attributes: {
+            'id': email.substring(0, at),
+            'domain': email.substring(at + 1),
+          },
+        );
+      }
+      if (link != null) _writeLink(builder, link);
+    },
+  );
+}
+
+/// A coordinate as written, without trailing precision loss.
+String _coordinate(double value) => value.toString();
 
 /// Returns `[start, end)` point index ranges for each track segment. Fewer
 /// than two boundaries means a single segment spanning all points.
@@ -446,61 +641,95 @@ List<(int, int)> _segmentRanges(int count, List<int> starts) {
   return ranges.isEmpty ? [(0, count)] : ranges;
 }
 
-/// TrackPointExtension fields in schema order.
+const String _powerNamespace =
+    'http://www.garmin.com/xmlschemas/PowerExtension/v1';
+
+/// TrackPointExtension v2 fields in schema order, each with the range of
+/// its schema type.
 const List<_TpxField> _tpxFields = [
-  _TpxField(Channel.heartRate, 'gpxtpx:hr', _formatWhole),
-  _TpxField(Channel.cadence, 'gpxtpx:cad', _formatWhole),
-  _TpxField(Channel.power, 'gpxtpx:power', _formatWhole),
-  // The schema's DegreesCelsius_t is xsd:decimal — rounding temperatures to
-  // whole numbers (as hr/cad's unsignedByte types require) would corrupt
-  // fractional readings like 18.5 °C.
+  // DegreesCelsius_t is a double: fractional readings like 18.5 °C keep
+  // their decimal.
   _TpxField(Channel.temperature, 'gpxtpx:atemp', _formatTemperature),
   _TpxField(Channel.waterTemperature, 'gpxtpx:wtemp', _formatTemperature),
   _TpxField(Channel.depth, 'gpxtpx:depth', _formatElevation),
+  _TpxField(
+    Channel.heartRate,
+    'gpxtpx:hr',
+    _formatWhole,
+    holds: _holdsHeartRate,
+  ),
+  _TpxField(Channel.cadence, 'gpxtpx:cad', _formatWhole, holds: _holdsCadence),
   _TpxField(Channel.speed, 'gpxtpx:speed', _formatSpeed),
-  _TpxField(Channel.course, 'gpxtpx:course', _formatHeading),
-  _TpxField(Channel.bearing, 'gpxtpx:bearing', _formatHeading),
+  _TpxField(
+    Channel.course,
+    'gpxtpx:course',
+    _formatHeading,
+    holds: _holdsHeading,
+  ),
+  _TpxField(
+    Channel.bearing,
+    'gpxtpx:bearing',
+    _formatHeading,
+    holds: _holdsHeading,
+  ),
 ];
 
 class _TpxField {
-  const _TpxField(this.channel, this.tag, this.format);
+  const _TpxField(this.channel, this.tag, this.format, {this.holds = _any});
   final Channel channel;
   final String tag;
   final String Function(double value, EncoderOptions options) format;
+
+  /// Whether the schema type holds [value] as [format] writes it.
+  final bool Function(double value) holds;
 }
 
-/// Channels beyond [_tpxFields], written as extra `gpxtpx:` tags so no
-/// channel data is lost (mirrors `csv_encoder.dart`'s `_extraChannels`).
+bool _any(double _) => true;
+
+/// BeatsPerMinute_t: an unsigned byte from 1.
+bool _holdsHeartRate(double value) =>
+    value.round() >= 1 && value.round() <= 255;
+
+/// RevolutionsPerMinute_t: an unsigned byte up to 254.
+bool _holdsCadence(double value) => value.round() >= 0 && value.round() <= 254;
+
+/// DegreesTrue_t: 0 to 360, written with one decimal.
+bool _holdsHeading(double value) {
+  final written = double.parse(_round(value, 1));
+  return written >= 0 && written <= 360;
+}
+
+/// PowerInWatts: an unsigned short.
+bool _holdsPower(double value) => value.round() >= 0 && value.round() <= 65535;
+
+/// Channels no Garmin extension defines, written in the library namespace.
 /// Sorted by id for deterministic output.
-List<Channel> _extraTpxChannels(List<RawActivity> tracks) => {
+List<Channel> _libraryChannels(List<RawActivity> tracks) => {
   for (final track in tracks)
     for (final channel in track.channels.keys)
-      if (!_tpxFields.any((field) => field.channel == channel)) channel,
+      if (channel != Channel.power &&
+          !_tpxFields.any((field) => field.channel == channel))
+        channel,
 }.toList()..sort((a, b) => a.id.compareTo(b.id));
 
-/// Assigns each extra channel a valid, collision-free `gpxtpx:` tag name.
-/// Channel ids aren't guaranteed to be valid XML element names (e.g. a CSV
-/// header like `"left leg power"`), so the id is sanitized to an NCName;
-/// a sanitization collision (or an empty/all-digit-leading result) falls
-/// back to a guaranteed-unique `custom_<n>` tag.
-Map<Channel, String> _extraTpxTagNames(List<Channel> extraChannels) {
-  final used = {..._tpxFields.map((field) => field.tag)};
-  final tagNames = <Channel, String>{};
-  for (var i = 0; i < extraChannels.length; i++) {
-    final channel = extraChannels[i];
-    final sanitized = sanitizeIdentifier(channel.id);
-    var tag = sanitized == null ? null : 'gpxtpx:$sanitized';
-    if (tag == null || !used.add(tag)) {
-      tag = 'gpxtpx:custom_$i';
-      used.add(tag);
-    }
-    tagNames[channel] = tag;
-  }
-  return tagNames;
+/// Writes a point's [values] as `channels` in the library namespace,
+/// declared on the element itself so it cannot clash with a prefix the
+/// file already uses.
+void _writeLibraryChannels(XmlBuilder builder, List<(Channel, double)> values) {
+  builder.element(
+    libraryChannelsElement,
+    attributes: const {'xmlns': libraryNamespace},
+    nest: () {
+      for (final (channel, value) in values) {
+        builder.element(
+          libraryChannelElement,
+          attributes: {'id': channel.id},
+          nest: value.toString(),
+        );
+      }
+    },
+  );
 }
-
-String _formatGenericChannelValue(double value, EncoderOptions _) =>
-    value.toString();
 
 String _formatWhole(double value, EncoderOptions _) => value.round().toString();
 String _formatTemperature(double value, EncoderOptions _) => _round(value, 1);

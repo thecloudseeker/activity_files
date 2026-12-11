@@ -2,6 +2,7 @@
 import 'package:xml/xml.dart';
 
 import '../geo_math.dart';
+import '../library_namespace.dart';
 import '../models.dart';
 import 'activity_parser.dart';
 import 'extension_nodes.dart';
@@ -35,6 +36,11 @@ class GpxParser implements ActivityFormatParser {
     'dgpsid',
   };
 
+  static const _gpxDataNamespace = 'http://www.cluetrust.com/XML/GPXDATA/1/0';
+
+  static const _powerExtensionNamespace =
+      'http://www.garmin.com/xmlschemas/PowerExtension/v1';
+
   /// TrackPointExtension tag names mapped to channels (Garmin schema).
   static const Map<String, Channel> _tpxTagToChannel = {
     'hr': Channel.heartRate,
@@ -48,6 +54,13 @@ class GpxParser implements ActivityFormatParser {
     'speed': Channel.speed,
     'course': Channel.course,
     'bearing': Channel.bearing,
+  };
+
+  /// Sensor values some writers put into a point's extensions without a
+  /// namespace.
+  static const Map<String, Channel> _unqualifiedChannels = {
+    ..._tpxTagToChannel,
+    'heartrate': Channel.heartRate,
   };
 
   static const _gpxSportMap = {
@@ -140,12 +153,56 @@ class GpxParser implements ActivityFormatParser {
 
     // GPX 1.1 wraps metadata; GPX 1.0 keeps name/desc/time at the root.
     final metadataElement = root.getElement('metadata');
+    final fileLinks = _Links(diagnostics, 'gpx.metadata');
+    Person? author;
+    Copyright? copyright;
+    String? keywords;
+    Bounds? bounds;
+    DateTime? creationTime;
+    String? authorName;
+    String? authorEmail;
+    // GPX 1.1 keeps the file's own data in <metadata>; GPX 1.0 at the root,
+    // with the author and email as plain text.
+    void readFileChild(XmlElement child) {
+      if (fileLinks.take(child)) return;
+      switch (child.name.local) {
+        case 'author':
+          if (child.childElements.isEmpty) {
+            authorName ??= _nonEmpty(child.innerText);
+          } else {
+            author ??= _readPerson(child, diagnostics, 'gpx.metadata.author');
+          }
+        case 'email':
+          authorEmail ??= _nonEmpty(child.innerText);
+        case 'copyright':
+          copyright ??= _readCopyright(
+            child,
+            diagnostics,
+            'gpx.metadata.copyright',
+          );
+        case 'keywords':
+          keywords ??= _nonEmpty(child.innerText);
+        case 'bounds':
+          bounds ??= _readBounds(child, diagnostics, 'gpx.metadata.bounds');
+        case 'time':
+          creationTime ??= _readTime(
+            _nonEmpty(child.innerText),
+            diagnostics,
+            'gpx.metadata.time',
+          );
+      }
+    }
+
     if (metadataElement != null) {
       metadataName = _firstText(metadataElement, 'name') ?? metadataName;
       metadataDescription =
           _firstText(metadataElement, 'desc') ?? metadataDescription;
       for (final child in metadataElement.childElements) {
-        if (child.name.local == 'extensions') readExtensions(child);
+        if (child.name.local == 'extensions') {
+          readExtensions(child);
+        } else {
+          readFileChild(child);
+        }
       }
     }
     // GPX 1.0 has no <extensions>: its foreign elements stand directly in
@@ -161,7 +218,12 @@ class GpxParser implements ActivityFormatParser {
         readExtensions(child);
       } else if (isForeign(child)) {
         readExtension(child);
+      } else if (metadataElement == null) {
+        readFileChild(child);
       }
+    }
+    if (authorName != null || authorEmail != null) {
+      author ??= Person(name: authorName, email: authorEmail);
     }
     // Parse each <trk> element independently so that multi-track files can be
     // round-tripped without structural loss.
@@ -175,13 +237,22 @@ class GpxParser implements ActivityFormatParser {
       final trkName = trackTexts['name'];
       final trkDesc = trackTexts['desc'];
       final trkType = trackTexts['type'];
+      final trkComment = trackTexts['cmt'];
+      final trkSource = trackTexts['src'];
+      final trkNumber = _readNumber(
+        trackTexts['number'],
+        diagnostics,
+        'gpx.trk.number',
+      );
       var trkSport = Sport.unknown;
       if (trkType != null && trkType.trim().isNotEmpty) {
         trkSport = _sportFromString(trkType);
       }
 
       final trkExtensions = <GpxExtensionNode>[];
+      final trkLinks = _Links(diagnostics, 'gpx.trk');
       for (final child in trk.childElements) {
+        if (!isForeign(child) && trkLinks.take(child)) continue;
         if (child.name.local == 'extensions') {
           trkExtensions.addAll(extensionNodesFromChildren(child));
         } else if (isForeign(child) && !isLibraryElement(child, 'type')) {
@@ -237,6 +308,9 @@ class GpxParser implements ActivityFormatParser {
           // directly in the point in GPX 1.0.
           final extensionNodes = <XmlElement>[];
           Map<String, String>? pointAttributes;
+          _Links? pointLinks;
+          // GPX 1.0's own <course> and <speed>.
+          List<XmlElement>? pointValues;
 
           for (final child in trkpt.childElements) {
             final local = child.name.local;
@@ -253,6 +327,13 @@ class GpxParser implements ActivityFormatParser {
               default:
                 if (isForeign(child)) {
                   extensionNodes.add(child);
+                } else if (_linkElements.contains(local)) {
+                  (pointLinks ??= _Links(
+                    diagnostics,
+                    'gpx.trk.trkseg.trkpt',
+                  )).take(child);
+                } else if (local == 'course' || local == 'speed') {
+                  (pointValues ??= []).add(child);
                 } else if (_pointAttributeElements.contains(local)) {
                   final value = child.innerText.trim();
                   if (value.isNotEmpty) {
@@ -316,34 +397,77 @@ class GpxParser implements ActivityFormatParser {
             );
           }
           List<GpxExtensionNode>? pointExtensions;
+          void addValue(Channel channel, String name, String valueText) {
+            if (valueText.isEmpty) return;
+            final parsed = parseFiniteDouble(valueText);
+            if (parsed == null) {
+              diagnostics.add(
+                ParseDiagnostic(
+                  severity: ParseSeverity.warning,
+                  code: 'gpx.extension.invalid_number',
+                  message:
+                      'Unparsable extension value "$valueText" for $name at $time.',
+                  node: ParseNodeReference(
+                    path: 'gpx.trk.trkseg.trkpt.extensions.$name',
+                    index: index - 1,
+                  ),
+                ),
+              );
+              return;
+            }
+            trkChannels
+                .putIfAbsent(channel, () => [])
+                .add(Sample(time: time!, value: parsed));
+          }
+
+          for (final value in pointValues ?? const <XmlElement>[]) {
+            final name = value.name.local;
+            addValue(_tpxTagToChannel[name]!, name, value.innerText.trim());
+          }
           for (final tpext in extensionNodes) {
-            if (tpext.name.local == 'TrackPointExtension') {
+            final local = tpext.name.local;
+            final text = tpext.innerText.trim();
+            final valueNamespace =
+                !isForeign(tpext) ||
+                tpext.name.namespaceUri == _gpxDataNamespace;
+            if (valueNamespace &&
+                tpext.childElements.isEmpty &&
+                (_unqualifiedChannels.containsKey(local) ||
+                    parseFiniteDouble(text) != null)) {
+              // A sensor value written without a namespace (OsmAnd, Strava,
+              // Apple and others), in the GPX namespace where no extension
+              // may stand, or in cluetrust's GPXDATA (Movescount): a known
+              // channel, or a custom one as for unknown TrackPointExtension
+              // tags.
+              addValue(
+                _unqualifiedChannels[local] ?? Channel.custom(local),
+                local,
+                text,
+              );
+            } else if (tpext.name.local == 'TrackPointExtension') {
               for (final child in tpext.childElements) {
                 final name = child.name.local;
-                final valueText = child.innerText.trim();
-                if (valueText.isEmpty) continue;
-                final parsed = parseFiniteDouble(valueText);
-                if (parsed == null) {
-                  diagnostics.add(
-                    ParseDiagnostic(
-                      severity: ParseSeverity.warning,
-                      code: 'gpx.extension.invalid_number',
-                      message:
-                          'Unparsable extension value "$valueText" for $name at $time.',
-                      node: ParseNodeReference(
-                        path: 'gpx.trk.trkseg.trkpt.extensions.$name',
-                        index: index - 1,
-                      ),
-                    ),
-                  );
+                // Known tags map to built-in channels; unknown numeric
+                // tags (as written before the library namespace held
+                // them) are preserved as custom channels.
+                addValue(
+                  _tpxTagToChannel[name] ?? Channel.custom(name),
+                  name,
+                  child.innerText.trim(),
+                );
+              }
+            } else if (tpext.name.local == 'PowerInWatts' &&
+                tpext.name.namespaceUri == _powerExtensionNamespace) {
+              addValue(Channel.power, 'PowerInWatts', tpext.innerText.trim());
+            } else if (isLibraryElement(tpext, libraryChannelsElement)) {
+              for (final child in tpext.childElements) {
+                final id = child.getAttribute('id')?.trim();
+                if (child.name.local != libraryChannelElement ||
+                    id == null ||
+                    id.isEmpty) {
                   continue;
                 }
-                // Known tags map to built-in channels; unknown numeric
-                // tags are preserved as custom channels.
-                final channel = _tpxTagToChannel[name] ?? Channel.custom(name);
-                trkChannels
-                    .putIfAbsent(channel, () => [])
-                    .add(Sample(time: time, value: parsed));
+                addValue(Channel.custom(id), id, child.innerText.trim());
               }
             } else {
               // Preserve unrecognized point-level extension elements for
@@ -358,6 +482,7 @@ class GpxParser implements ActivityFormatParser {
             time: time,
             gpxExtensions: pointExtensions,
             gpxAttributes: pointAttributes,
+            links: pointLinks?.links,
           );
           trkPoints.add(point);
           // A synthesized epoch fallback (no genuine <time>) must not pull
@@ -404,6 +529,10 @@ class GpxParser implements ActivityFormatParser {
           sport: trkSport,
           extensions: trkExtensions,
           segmentStarts: segmentStarts.length > 1 ? segmentStarts : const [],
+          comment: trkComment,
+          source: trkSource,
+          number: trkNumber,
+          links: trkLinks.links,
         ),
       );
 
@@ -437,10 +566,20 @@ class GpxParser implements ActivityFormatParser {
       } else if (child.name.local == 'rte') {
         final rtePoints = <GeoPoint>[];
         final routeMeta = <String, String>{};
+        final routeLinks = _Links(diagnostics, 'gpx.rte');
+        final routeExtensions = <GpxExtensionNode>[];
         String? routeName;
         for (final rteChild in child.childElements) {
           final local = rteChild.name.local;
-          if (local == 'rtept') {
+          if (isLibraryElement(rteChild, 'type')) {
+            // The library's own <type> carries a GPX 1.0 route type.
+            final value = rteChild.innerText.trim();
+            if (value.isNotEmpty) routeMeta['type'] = value;
+          } else if (isForeign(rteChild)) {
+            // GPX 1.0 has no <extensions>: foreign elements stand in the
+            // route itself.
+            routeExtensions.add(extensionNodeFromXml(rteChild));
+          } else if (local == 'rtept') {
             final point = _parseGpxPoint(
               rteChild,
               diagnostics,
@@ -450,13 +589,21 @@ class GpxParser implements ActivityFormatParser {
             if (point != null) rtePoints.add(point);
           } else if (local == 'name') {
             routeName = rteChild.innerText.trim();
-          } else if (local != 'extensions') {
+          } else if (local == 'extensions') {
+            routeExtensions.addAll(extensionNodesFromChildren(rteChild));
+          } else if (!routeLinks.take(rteChild)) {
             final value = rteChild.innerText.trim();
             if (value.isNotEmpty) routeMeta[local] = value;
           }
         }
         routes.add(
-          GpxRoute(name: routeName, points: rtePoints, metadata: routeMeta),
+          GpxRoute(
+            name: routeName,
+            points: rtePoints,
+            metadata: routeMeta,
+            links: routeLinks.links,
+            extensions: routeExtensions,
+          ),
         );
       }
     }
@@ -483,6 +630,10 @@ class GpxParser implements ActivityFormatParser {
                   gpxTrackType: t.type,
                   gpxTrackExtensions: t.extensions,
                   gpxTrackSegments: t.segmentStarts,
+                  trackComment: t.comment,
+                  trackSource: t.source,
+                  trackNumber: t.number,
+                  trackLinks: t.links,
                 ),
               )
               .toList()
@@ -506,6 +657,16 @@ class GpxParser implements ActivityFormatParser {
       gpxWaypoints: waypoints,
       gpxRoutes: routes,
       gpxTrackSegments: primary?.segmentStarts ?? const [],
+      trackComment: primary?.comment,
+      trackSource: primary?.source,
+      trackNumber: primary?.number,
+      trackLinks: primary?.links,
+      links: fileLinks.links,
+      author: author,
+      copyright: copyright,
+      keywords: keywords,
+      bounds: bounds,
+      creationTime: creationTime,
     );
     return ActivityParseResult(activity: activity, diagnostics: diagnostics);
   }
@@ -555,6 +716,7 @@ GeoPoint? _parseGpxPoint(
   String? eleText;
   Map<String, String>? attributes;
   List<GpxExtensionNode>? extensions;
+  _Links? links;
   for (final child in element.childElements) {
     final local = child.name.local;
     switch (local) {
@@ -574,6 +736,8 @@ GeoPoint? _parseGpxPoint(
         final uri = child.name.namespaceUri;
         if (uri != null && uri.isNotEmpty && uri != element.name.namespaceUri) {
           (extensions ??= []).add(extensionNodeFromXml(child));
+        } else if (_linkElements.contains(local)) {
+          (links ??= _Links(diagnostics, path)).take(child);
         } else if (GpxParser._pointAttributeElements.contains(local)) {
           final value = child.innerText.trim();
           if (value.isNotEmpty) (attributes ??= {})[local] = value;
@@ -617,8 +781,12 @@ GeoPoint? _parseGpxPoint(
     time: time ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
     gpxAttributes: attributes,
     gpxExtensions: extensions,
+    links: links?.links,
   );
 }
+
+/// The elements a GPX point, track or route holds its links in.
+const Set<String> _linkElements = {'link', 'url', 'urlname'};
 
 String? _firstText(XmlElement element, String localName) {
   // Direct case-sensitive lookup (XML is case-sensitive anyway)
@@ -635,7 +803,14 @@ Map<String, String?> _batchTrackTexts(XmlElement trackElement) {
   final texts = <String, String?>{};
   for (final child in trackElement.childElements) {
     final localName = child.name.local;
-    if (localName == 'name' || localName == 'desc' || localName == 'type') {
+    if (const {
+      'name',
+      'desc',
+      'type',
+      'cmt',
+      'src',
+      'number',
+    }.contains(localName)) {
       final trimmed = child.innerText.trim();
       texts[localName] = trimmed.isEmpty ? null : trimmed;
     }
@@ -655,7 +830,16 @@ class _GpxTrackData {
     required this.sport,
     required this.extensions,
     required this.segmentStarts,
+    required this.comment,
+    required this.source,
+    required this.number,
+    required this.links,
   });
+
+  final String? comment;
+  final String? source;
+  final int? number;
+  final List<Link> links;
 
   final List<GeoPoint> points;
   final Map<Channel, Iterable<Sample>> channels;
@@ -666,4 +850,216 @@ class _GpxTrackData {
   final Sport sport;
   final List<GpxExtensionNode> extensions;
   final List<int> segmentStarts;
+}
+
+/// Collects the links of one GPX element: `<link>` children (GPX 1.1) and
+/// the `<url>`/`<urlname>` pair (GPX 1.0).
+class _Links {
+  _Links(this.diagnostics, this.path);
+
+  final List<ParseDiagnostic> diagnostics;
+  final String path;
+  final List<Link> _links = [];
+  String? _url;
+  String? _urlName;
+
+  /// Takes [child] when it is a link element; false otherwise.
+  bool take(XmlElement child) {
+    switch (child.name.local) {
+      case 'link':
+        final link = _readLink(child, diagnostics, path);
+        if (link != null) _links.add(link);
+        return true;
+      case 'url':
+        _url ??= _nonEmpty(child.innerText);
+        return true;
+      case 'urlname':
+        _urlName ??= _nonEmpty(child.innerText);
+        return true;
+    }
+    return false;
+  }
+
+  List<Link> get links {
+    if (_url != null) {
+      return [Link(href: _url!, text: _urlName), ..._links];
+    }
+    if (_urlName != null) {
+      diagnostics.add(
+        ParseDiagnostic(
+          severity: ParseSeverity.warning,
+          code: 'gpx.link.missing_href',
+          message: 'A <urlname> at $path has no <url> and is skipped.',
+          node: ParseNodeReference(path: path),
+        ),
+      );
+    }
+    return _links;
+  }
+}
+
+Link? _readLink(
+  XmlElement element,
+  List<ParseDiagnostic> diagnostics,
+  String path,
+) {
+  String? text;
+  String? type;
+  for (final child in element.childElements) {
+    switch (child.name.local) {
+      case 'text':
+        text ??= _nonEmpty(child.innerText);
+      case 'type':
+        type ??= _nonEmpty(child.innerText);
+    }
+  }
+  final href = _nonEmpty(element.getAttribute('href'));
+  if (href == null) {
+    diagnostics.add(
+      ParseDiagnostic(
+        severity: ParseSeverity.warning,
+        code: 'gpx.link.missing_href',
+        message: 'A <link> at $path has no href and is skipped.',
+        node: ParseNodeReference(path: '$path.link'),
+      ),
+    );
+    return null;
+  }
+  return Link(href: href, text: text, type: type);
+}
+
+String? _nonEmpty(String? value) {
+  final trimmed = value?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
+/// A GPX 1.1 `<author>`: name, email (`id` and `domain`) and link.
+Person? _readPerson(
+  XmlElement element,
+  List<ParseDiagnostic> diagnostics,
+  String path,
+) {
+  String? name;
+  String? email;
+  Link? link;
+  for (final child in element.childElements) {
+    switch (child.name.local) {
+      case 'name':
+        name ??= _nonEmpty(child.innerText);
+      case 'email':
+        final id = _nonEmpty(child.getAttribute('id'));
+        final domain = _nonEmpty(child.getAttribute('domain'));
+        if (id != null && domain != null) {
+          email ??= '$id@$domain';
+        } else {
+          diagnostics.add(
+            ParseDiagnostic(
+              severity: ParseSeverity.warning,
+              code: 'gpx.metadata.invalid_email',
+              message:
+                  'An <email> at $path lacks its id or domain and is '
+                  'skipped.',
+              node: ParseNodeReference(path: '$path.email'),
+            ),
+          );
+        }
+      case 'link':
+        link ??= _readLink(child, diagnostics, path);
+    }
+  }
+  final person = Person(name: name, email: email, link: link);
+  return person.isEmpty ? null : person;
+}
+
+Copyright? _readCopyright(
+  XmlElement element,
+  List<ParseDiagnostic> diagnostics,
+  String path,
+) {
+  final holder = _nonEmpty(element.getAttribute('author'));
+  if (holder == null) {
+    diagnostics.add(
+      ParseDiagnostic(
+        severity: ParseSeverity.warning,
+        code: 'gpx.metadata.invalid_copyright',
+        message: 'A <copyright> at $path has no author and is skipped.',
+        node: ParseNodeReference(path: path),
+      ),
+    );
+    return null;
+  }
+  return Copyright(
+    holder: holder,
+    year: _nonEmpty(_firstText(element, 'year')),
+    license: _nonEmpty(_firstText(element, 'license')),
+  );
+}
+
+Bounds? _readBounds(
+  XmlElement element,
+  List<ParseDiagnostic> diagnostics,
+  String path,
+) {
+  double? value(String name) => parseFiniteDouble(element.getAttribute(name));
+  final minLat = value('minlat');
+  final minLon = value('minlon');
+  final maxLat = value('maxlat');
+  final maxLon = value('maxlon');
+  if (minLat == null || minLon == null || maxLat == null || maxLon == null) {
+    diagnostics.add(
+      ParseDiagnostic(
+        severity: ParseSeverity.warning,
+        code: 'gpx.metadata.invalid_bounds',
+        message:
+            'A <bounds> at $path lacks a readable coordinate and is '
+            'skipped.',
+        node: ParseNodeReference(path: path),
+      ),
+    );
+    return null;
+  }
+  return Bounds(
+    minLatitude: minLat,
+    minLongitude: minLon,
+    maxLatitude: maxLat,
+    maxLongitude: maxLon,
+  );
+}
+
+DateTime? _readTime(
+  String? text,
+  List<ParseDiagnostic> diagnostics,
+  String path,
+) {
+  if (text == null || text.isEmpty) return null;
+  try {
+    return parseTimestampAssumeUtc(text);
+  } catch (_) {
+    diagnostics.add(
+      ParseDiagnostic(
+        severity: ParseSeverity.warning,
+        code: 'gpx.metadata.invalid_time',
+        message: 'Invalid time "$text" at $path; treating as absent.',
+        node: ParseNodeReference(path: path),
+      ),
+    );
+    return null;
+  }
+}
+
+int? _readNumber(String? text, List<ParseDiagnostic> diagnostics, String path) {
+  if (text == null || text.isEmpty) return null;
+  final number = int.tryParse(text);
+  if (number == null || number < 0) {
+    diagnostics.add(
+      ParseDiagnostic(
+        severity: ParseSeverity.warning,
+        code: 'gpx.track.invalid_number',
+        message: 'Invalid <number> "$text" at $path; treating as absent.',
+        node: ParseNodeReference(path: path),
+      ),
+    );
+    return null;
+  }
+  return number;
 }

@@ -63,6 +63,29 @@ class ExportSerialization {
     'tcxNotes': activity.tcxNotes,
     'tcxAuthor': activity.tcxAuthor,
     'metadata': activity.metadata,
+    'links': linksToJson(activity.links),
+    'author': personToJson(activity.author),
+    'copyright': activity.copyright == null
+        ? null
+        : {
+            'holder': activity.copyright!.holder,
+            'year': activity.copyright!.year,
+            'license': activity.copyright!.license,
+          },
+    'keywords': activity.keywords,
+    'bounds': activity.bounds == null
+        ? null
+        : {
+            'minLat': activity.bounds!.minLatitude,
+            'minLon': activity.bounds!.minLongitude,
+            'maxLat': activity.bounds!.maxLatitude,
+            'maxLon': activity.bounds!.maxLongitude,
+          },
+    'creationTime': activity.creationTime?.toIso8601String(),
+    'trackComment': activity.trackComment,
+    'trackSource': activity.trackSource,
+    'trackNumber': activity.trackNumber,
+    'trackLinks': linksToJson(activity.trackLinks),
   };
 
   static RawActivity activityFromJson(Map<String, Object?> data) {
@@ -171,6 +194,76 @@ class ExportSerialization {
       tcxNotes: data['tcxNotes'] as String?,
       tcxAuthor: data['tcxAuthor'] as String?,
       metadata: (data['metadata'] as Map?)?.cast<String, Object?>(),
+      links: linksFromJson(data['links']),
+      author: personFromJson(data['author']),
+      copyright: data['copyright'] is Map
+          ? () {
+              final map = (data['copyright'] as Map).cast<String, Object?>();
+              return Copyright(
+                holder: map['holder'] as String,
+                year: map['year'] as String?,
+                license: map['license'] as String?,
+              );
+            }()
+          : null,
+      keywords: data['keywords'] as String?,
+      bounds: data['bounds'] is Map
+          ? () {
+              final map = (data['bounds'] as Map).cast<String, Object?>();
+              return Bounds(
+                minLatitude: (map['minLat'] as num).toDouble(),
+                minLongitude: (map['minLon'] as num).toDouble(),
+                maxLatitude: (map['maxLat'] as num).toDouble(),
+                maxLongitude: (map['maxLon'] as num).toDouble(),
+              );
+            }()
+          : null,
+      creationTime: data['creationTime'] is String
+          ? DateTime.parse(data['creationTime'] as String)
+          : null,
+      trackComment: data['trackComment'] as String?,
+      trackSource: data['trackSource'] as String?,
+      trackNumber: data['trackNumber'] as int?,
+      trackLinks: linksFromJson(data['trackLinks']),
+    );
+  }
+
+  static List<Map<String, Object?>> linksToJson(Iterable<Link> links) => [
+    for (final link in links)
+      {'href': link.href, 'text': link.text, 'type': link.type},
+  ];
+
+  static List<Link> linksFromJson(Object? data) => [
+    if (data is List)
+      for (final entry in data)
+        () {
+          final map = (entry as Map).cast<String, Object?>();
+          return Link(
+            href: map['href'] as String,
+            text: map['text'] as String?,
+            type: map['type'] as String?,
+          );
+        }(),
+  ];
+
+  static Map<String, Object?>? personToJson(Person? person) => person == null
+      ? null
+      : {
+          'name': person.name,
+          'email': person.email,
+          'link': person.link == null
+              ? null
+              : linksToJson([person.link!]).single,
+        };
+
+  static Person? personFromJson(Object? data) {
+    if (data is! Map) return null;
+    final map = data.cast<String, Object?>();
+    final link = linksFromJson(map['link'] == null ? null : [map['link']]);
+    return Person(
+      name: map['name'] as String?,
+      email: map['email'] as String?,
+      link: link.isEmpty ? null : link.single,
     );
   }
 
@@ -183,6 +276,7 @@ class ExportSerialization {
         ? null
         : [for (final node in point.gpxExtensions!) extensionNodeToJson(node)],
     'gpxAttr': point.gpxAttributes,
+    'links': point.links == null ? null : linksToJson(point.links!),
   };
 
   static GeoPoint geoPointFromJson(Map<String, Object?> map) => GeoPoint(
@@ -197,6 +291,7 @@ class ExportSerialization {
               extensionNodeFromJson((entry as Map).cast<String, Object?>()),
           ],
     gpxAttributes: (map['gpxAttr'] as Map?)?.cast<String, String>(),
+    links: map['links'] == null ? null : linksFromJson(map['links']),
   );
 
   static Map<String, Object?> lapToJson(Lap lap) => {
@@ -368,6 +463,10 @@ class ExportSerialization {
     'name': route.name,
     'points': [for (final point in route.points) geoPointToJson(point)],
     'metadata': route.metadata,
+    'links': linksToJson(route.links),
+    'extensions': [
+      for (final node in route.extensions) extensionNodeToJson(node),
+    ],
   };
 
   static GpxRoute gpxRouteFromJson(Map<String, Object?> map) => GpxRoute(
@@ -378,6 +477,12 @@ class ExportSerialization {
         )
         .toList(growable: false),
     metadata: (map['metadata'] as Map?)?.cast<String, String>() ?? const {},
+    links: linksFromJson(map['links']),
+    extensions: [
+      if (map['extensions'] is List)
+        for (final entry in map['extensions'] as List<dynamic>)
+          extensionNodeFromJson((entry as Map).cast<String, Object?>()),
+    ],
   );
 
   static Map<String, Object?>? deviceToJson(ActivityDeviceMetadata? device) {
