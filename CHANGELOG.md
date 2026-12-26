@@ -1,4 +1,8 @@
 # Changelog
+## 0.9.3
+### Fixed
+- Builds without deprecation warnings against xml 7.4.0, which deprecates `XmlBuilder`.
+
 ## 0.9.2
 ### Changed
 - GPX and TCX name the library's schema, `https://schemas.eikedreier.com/activity_files/v1.xsd`, in `xsi:schemaLocation`.

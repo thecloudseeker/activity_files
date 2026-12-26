@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import 'package:xml/xml.dart';
-
 import '../library_namespace.dart';
 import '../models.dart';
+import 'document_builder.dart';
 
 /// Namespace declared for the extension elements this library writes when the
 /// caller supplies none.
@@ -38,7 +37,10 @@ Map<DateTime, Map<Channel, double>> channelValuesByTime(
 /// Writes [device] as a `device` element in the library namespace, declared
 /// on the element itself so it cannot clash with a prefix the file already
 /// uses. GPX and TCX both read it back from their extension areas.
-void writeLibraryDevice(XmlBuilder builder, ActivityDeviceMetadata device) {
+void writeLibraryDevice(
+  DocumentBuilder builder,
+  ActivityDeviceMetadata device,
+) {
   if (device.isEmpty) return;
   builder.element(
     'device',

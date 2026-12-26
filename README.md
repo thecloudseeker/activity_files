@@ -58,7 +58,7 @@ Add the package to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  activity_files: ^0.9.2
+  activity_files: ^0.9.3
 ```
 
 Then install dependencies:

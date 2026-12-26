@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import 'package:xml/xml.dart';
-
 import '../channel_mapper.dart';
 import '../library_namespace.dart';
 import '../models.dart';
 import '../stable_sort.dart';
 import 'activity_encoder.dart';
+import 'document_builder.dart';
 import 'encoder_options.dart';
 import 'encoder_utils.dart';
 import 'extension_xml.dart';
@@ -38,7 +37,7 @@ class GpxEncoder implements ActivityFormatEncoder {
         (node) => _registerNamespace(node, namespaceRegistry),
       );
     }
-    final builder = XmlBuilder();
+    final builder = DocumentBuilder();
     builder.processing('xml', 'version="1.0" encoding="UTF-8"');
     final gpxNamespace = emitGpx10
         ? 'http://www.topografix.com/GPX/1/0'
@@ -249,7 +248,7 @@ class GpxEncoder implements ActivityFormatEncoder {
   }
 
   void _writeTrack({
-    required XmlBuilder builder,
+    required DocumentBuilder builder,
     required List<GeoPoint> points,
     required ChannelCursor channelCursor,
     required String trackName,
@@ -432,7 +431,7 @@ class GpxEncoder implements ActivityFormatEncoder {
   /// standard child elements (from [GeoPoint.gpxAttributes]) and foreign
   /// extensions. Time is only written when the point carries a real one.
   void _writeWaypointElement(
-    XmlBuilder builder,
+    DocumentBuilder builder,
     String tag,
     GeoPoint point,
     EncoderOptions options,
@@ -466,7 +465,11 @@ class GpxEncoder implements ActivityFormatEncoder {
     );
   }
 
-  void _writeRoute(XmlBuilder builder, GpxRoute route, EncoderOptions options) {
+  void _writeRoute(
+    DocumentBuilder builder,
+    GpxRoute route,
+    EncoderOptions options,
+  ) {
     final gpx10 = _isGpx10(options);
     builder.element(
       'rte',
@@ -558,7 +561,7 @@ const List<String> _routeElementOrder = [
 /// Writes preserved standard GPX point child elements and the point's
 /// links in schema order: links (1.0: url, urlname) follow `src`.
 void _writeGpxAttributes(
-  XmlBuilder builder,
+  DocumentBuilder builder,
   Map<String, String>? attributes,
   List<Link>? links,
   EncoderOptions options,
@@ -572,7 +575,11 @@ void _writeGpxAttributes(
 
 /// Writes [links]: every one as `<link>` in GPX 1.1, the first as `<url>`
 /// and `<urlname>` in GPX 1.0, which holds one per element.
-void _writeLinks(XmlBuilder builder, List<Link> links, EncoderOptions options) {
+void _writeLinks(
+  DocumentBuilder builder,
+  List<Link> links,
+  EncoderOptions options,
+) {
   if (links.isEmpty) return;
   if (_isGpx10(options)) {
     final link = links.first;
@@ -586,7 +593,7 @@ void _writeLinks(XmlBuilder builder, List<Link> links, EncoderOptions options) {
   }
 }
 
-void _writeLink(XmlBuilder builder, Link link) {
+void _writeLink(DocumentBuilder builder, Link link) {
   builder.element(
     'link',
     attributes: {'href': link.href},
@@ -601,7 +608,7 @@ void _writeLink(XmlBuilder builder, Link link) {
 
 /// A GPX 1.1 `<author>`. An email without an `@` has no place in its
 /// `id`/`domain` form and is left out.
-void _writeAuthor(XmlBuilder builder, Person author) {
+void _writeAuthor(DocumentBuilder builder, Person author) {
   final name = _normalizeText(author.name);
   final email = _normalizeText(author.email);
   final at = email?.lastIndexOf('@') ?? -1;
@@ -715,7 +722,10 @@ List<Channel> _libraryChannels(List<RawActivity> tracks) => {
 /// Writes a point's [values] as `channels` in the library namespace,
 /// declared on the element itself so it cannot clash with a prefix the
 /// file already uses.
-void _writeLibraryChannels(XmlBuilder builder, List<(Channel, double)> values) {
+void _writeLibraryChannels(
+  DocumentBuilder builder,
+  List<(Channel, double)> values,
+) {
   builder.element(
     libraryChannelsElement,
     attributes: const {'xmlns': libraryNamespace},
@@ -757,7 +767,7 @@ bool _isGpx10(EncoderOptions options) => options.gpxVersion == GpxVersion.v1_0;
 /// in GPX 1.0, which has no such element but allows foreign elements where
 /// 1.1 puts it.
 void _writeExtensions(
-  XmlBuilder builder,
+  DocumentBuilder builder,
   EncoderOptions options,
   void Function() content,
 ) {
@@ -770,7 +780,7 @@ void _writeExtensions(
 
 /// The file-level extension content: the device, then the caller's nodes.
 void _writeFileExtensions(
-  XmlBuilder builder,
+  DocumentBuilder builder,
   ActivityDeviceMetadata? device,
   List<GpxExtensionNode> extensions,
 ) {
