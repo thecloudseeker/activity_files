@@ -2,6 +2,7 @@
 import 'package:xml/xml.dart';
 
 import '../models.dart';
+import 'document_builder.dart';
 
 /// Extension subtrees are written as compact text rather than through the
 /// builder. The xml package builds and prints a tree by recursion, so a
@@ -20,7 +21,7 @@ final RegExp _placeholder = RegExp('<\\?$_placeholderTarget (\\d+)\\?>');
 /// Adds [node] and everything below it at the builder's current position.
 /// [prefixRemap] replaces namespace prefixes on the way out.
 void writeExtensionNode(
-  XmlBuilder builder,
+  DocumentBuilder builder,
   GpxExtensionNode node, {
   Map<String, String> prefixRemap = const {},
 }) {
@@ -31,7 +32,7 @@ void writeExtensionNode(
 
 /// The builder's document, pretty printed, with every extension subtree in
 /// place.
-String serializeDocument(XmlBuilder builder) {
+String serializeDocument(DocumentBuilder builder) {
   final text = builder.buildDocument().toXmlString(pretty: true, indent: '  ');
   final fragments = _fragments[builder];
   if (fragments == null || fragments.isEmpty) return text;

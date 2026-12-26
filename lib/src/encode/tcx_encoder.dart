@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import 'package:xml/xml.dart';
-
 import '../channel_mapper.dart';
 import '../geo_math.dart';
 import '../library_namespace.dart';
 import '../models.dart';
 import '../stable_sort.dart';
 import 'activity_encoder.dart';
+import 'document_builder.dart';
 import 'encoder_options.dart';
 import 'encoder_utils.dart';
 import 'extension_xml.dart';
@@ -122,7 +121,7 @@ class TcxEncoder implements ActivityFormatEncoder {
       final key = 'xmlns:$prefix';
       rootAttributes.putIfAbsent(key, () => uri);
     });
-    final builder = XmlBuilder();
+    final builder = DocumentBuilder();
     builder.processing('xml', 'version="1.0" encoding="UTF-8"');
     builder.element(
       'TrainingCenterDatabase',
@@ -593,7 +592,7 @@ class TcxEncoder implements ActivityFormatEncoder {
     final schemaSuffix = tcxNamespace.endsWith('/v1')
         ? 'http://www.garmin.com/xmlschemas/TrainingCenterDatabasev1.xsd'
         : 'http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd';
-    final builder = XmlBuilder();
+    final builder = DocumentBuilder();
     builder.processing('xml', 'version="1.0" encoding="UTF-8"');
     builder.element(
       'TrainingCenterDatabase',
